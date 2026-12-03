@@ -22,5 +22,5 @@ Every WebSocket message is wrapped in a validated `EventEnvelope`:
 | `agent.moveTo` | `agentId`, `target` (`"desk" \| "meeting" \| "lounge" \| { x, z }`) | Orchestrator / Agent runtime | Stands if seated, computes A* path around obstacles, walks at constant speed to target |
 | `agent.say` | `agentId`, `to?`, `text` | Agent runtime | Displays overhead speech bubble (~4s fade) and plays talking head-nod animation |
 | `tool.call` | `agentId`, `tool`, `status` (`start \| end`), `summary?` | Tool executor | Moves/keeps agent seated at desk in `working` (typing) state; pulses monitor activity |
-| `task.update` | `taskId`, `title`, `status` (`todo \| running \| done \| failed`), `assigneeId?` | Orchestrator / BullMQ worker | Updates task board UI and highlights the assigned agent's status |
+| `task.update` | `taskId`, `title`, `status` (`todo \| running \| done \| failed`), `priority?` (`normal \| important`), `assigneeId?` | Orchestrator / BullMQ worker | Updates task board UI and highlights the assigned agent's status |
 | `approval.request` *(planned)* | `approvalId`, `agentId`, `tool`, `summary`, `status` (`pending \| approved \| denied`) | Security gate / Tool executor | Pauses agent in `thinking`/`idle` with warning badge; prompts user modal for approval |

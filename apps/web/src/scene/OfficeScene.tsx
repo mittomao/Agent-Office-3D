@@ -22,7 +22,6 @@ import {
   CHAIRS,
   COFFEE_BAR,
   DESKS,
-  EXTRA_DESKS,
   MEETING_TABLE,
   PLANTS,
   POOL_TABLE,
@@ -144,21 +143,14 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
         <Rug key={rug.id} {...rug} />
       ))}
 
-      {/* Agent desks + extra right-side workstations */}
+      {/* Agent desks */}
       {DESKS.map((desk) => (
         <Desk
           key={desk.id}
           position={desk.position}
           rotationY={desk.rotationY}
           screenColor={desk.screenColor}
-        />
-      ))}
-      {EXTRA_DESKS.map((desk) => (
-        <Desk
-          key={desk.id}
-          position={desk.position}
-          rotationY={desk.rotationY}
-          screenColor={desk.screenColor}
+          roleLabel={desk.roleLabel}
         />
       ))}
 

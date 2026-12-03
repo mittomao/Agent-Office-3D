@@ -57,6 +57,7 @@ export function Robot({
   return (
     <group
       ref={bodyRef}
+      scale={1.25}
       name={`robot-${name.toLowerCase()}`}
       onPointerOver={(event) => {
         event.stopPropagation();
@@ -195,7 +196,7 @@ export function Robot({
 
       {/* Overhead UI: name tag only on hover, speech bubble when active */}
       {(hovered || speechText) && (
-        <Html position={[0, 1.62, 0]} center zIndexRange={[10, 0]}>
+        <Html position={[0, 1.68, 0]} center zIndexRange={[10, 0]}>
           <div className="pointer-events-none flex flex-col items-center gap-1 select-none">
             {speechText && (
               <div className="line-clamp-3 max-w-[180px] rounded-lg border border-slate-700 bg-[#1A212C]/95 px-2.5 py-1 text-center text-[11px] leading-snug text-slate-100 shadow-lg">

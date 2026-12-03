@@ -6,6 +6,7 @@ const EXPECTED_ANCHORS: AnchorId[] = [
   "desk-2",
   "desk-3",
   "desk-4",
+  "desk-5",
   "meeting-1",
   "meeting-2",
   "meeting-3",

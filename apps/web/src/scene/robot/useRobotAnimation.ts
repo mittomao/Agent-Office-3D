@@ -54,7 +54,7 @@ export function useRobotAnimation(
         break;
       }
       case "sitting": {
-        targetBodyY = 0.06;
+        targetBodyY = 0.0;
         targetLegLPitch = -Math.PI / 2;
         targetLegRPitch = -Math.PI / 2;
         targetArmLPitch = -0.35;
@@ -63,7 +63,7 @@ export function useRobotAnimation(
         break;
       }
       case "working": {
-        targetBodyY = 0.06;
+        targetBodyY = 0.0;
         targetTorsoPitch = 0.08;
         targetHeadPitch = 0.1;
         targetLegLPitch = -Math.PI / 2;

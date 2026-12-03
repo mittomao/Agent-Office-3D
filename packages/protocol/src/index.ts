@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const AgentRoleSchema = z.enum(["planner", "coder", "research", "reviewer"]);
+export const AgentRoleSchema = z.enum(["director", "planner", "coder", "research", "reviewer"]);
 export type AgentRole = z.infer<typeof AgentRoleSchema>;
 
 export const AgentProfileSchema = z.object({
@@ -32,6 +32,9 @@ export type ToolCallStatus = z.infer<typeof ToolCallStatusSchema>;
 
 export const TaskStatusSchema = z.enum(["todo", "running", "done", "failed"]);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+export const TaskPrioritySchema = z.enum(["normal", "important"]);
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
 
 export const AgentStateEventSchema = z.object({
   type: z.literal("agent.state"),
@@ -69,6 +72,7 @@ export const TaskUpdateEventSchema = z.object({
   taskId: z.string().min(1),
   title: z.string().min(1),
   status: TaskStatusSchema,
+  priority: TaskPrioritySchema.optional(),
   assigneeId: z.string().min(1).optional(),
 });
 export type TaskUpdateEvent = z.infer<typeof TaskUpdateEventSchema>;

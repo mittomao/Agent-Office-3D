@@ -136,7 +136,7 @@ export function Sidebar({
       {/* Agent list */}
       <div className="flex-1 overflow-y-auto p-3">
         <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Nhân sự AI (4)
+          Nhân sự AI ({AGENT_PROFILES.length})
         </div>
         <div className="space-y-1.5">
           {AGENT_PROFILES.map((agent) => {

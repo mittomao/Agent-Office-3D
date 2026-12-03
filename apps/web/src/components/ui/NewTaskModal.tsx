@@ -10,6 +10,7 @@ interface NewTaskModalProps {
 export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<"normal" | "important">("normal");
   const [tokenBudget, setTokenBudget] = useState(40000);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
         body: JSON.stringify({
           title: title.trim(),
           description: description.trim(),
+          priority,
           tokenBudget,
         }),
       });
@@ -125,6 +127,38 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
               placeholder="Yêu cầu cụ thể hoặc phạm vi thư mục..."
               className="w-full rounded-lg border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
             />
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-slate-300">Mức độ ưu tiên</span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPriority("normal");
+                }}
+                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                  priority === "normal"
+                    ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
+                    : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-600"
+                }`}
+              >
+                Bình thường
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPriority("important");
+                }}
+                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                  priority === "important"
+                    ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#F59E0B]"
+                    : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-600"
+                }`}
+              >
+                Quan trọng (Giám đốc)
+              </button>
+            </div>
           </div>
 
           <div>

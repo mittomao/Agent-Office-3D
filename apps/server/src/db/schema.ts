@@ -23,6 +23,7 @@ export const tasksTable = pgTable("tasks", {
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   status: text("status").notNull().default("todo"),
+  priority: text("priority").notNull().default("normal"),
   assigneeId: text("assignee_id"),
   tokenBudget: integer("token_budget").notNull().default(40000),
   tokensUsed: integer("tokens_used").notNull().default(0),

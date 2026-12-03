@@ -7,6 +7,7 @@ let skylineTextureCache: THREE.CanvasTexture | null = null;
 let floorTextureCache: THREE.CanvasTexture | null = null;
 let glassTextureCache: THREE.CanvasTexture | null = null;
 const leafTextureCache = new Map<string, THREE.CanvasTexture>();
+const roleSignTextureCache = new Map<string, THREE.CanvasTexture>();
 
 export function getMonitorScreenTexture(accentColor: string): THREE.CanvasTexture {
   const cached = monitorTextureCache.get(accentColor);
@@ -299,5 +300,77 @@ export function getLeafTexture(baseHex = "#2D6A4A"): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   leafTextureCache.set(baseHex, texture);
+  return texture;
+}
+
+export function getRoleSignTexture(label: string, accentColor: string): THREE.CanvasTexture {
+  const key = `${label}::${accentColor}`;
+  const cached = roleSignTextureCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 224;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    ctx.fillStyle = "#080D16";
+    ctx.fillRect(0, 0, 512, 224);
+
+    const drawRoundedRect = (x: number, y: number, w: number, h: number, r: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
+    // Outer neon border in role accent color
+    ctx.save();
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 10;
+    drawRoundedRect(12, 12, 488, 200, 34);
+    ctx.stroke();
+    ctx.restore();
+
+    // Inner bright cyan-blue neon ring
+    ctx.save();
+    ctx.shadowColor = "#60A5FA";
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = "#93C5FD";
+    ctx.lineWidth = 4;
+    drawRoundedRect(28, 28, 456, 168, 24);
+    ctx.stroke();
+    ctx.restore();
+
+    // High-contrast crisp role title text
+    ctx.save();
+    ctx.font = '800 84px "Space Grotesk", Arial, sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#04070D";
+    ctx.lineWidth = 10;
+    ctx.strokeText(label, 256, 114, 420);
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(label, 256, 114, 420);
+    ctx.restore();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  roleSignTextureCache.set(key, texture);
   return texture;
 }

@@ -3,14 +3,16 @@ import { useMemo } from "react";
 import type { Vec3 } from "../layout";
 import { getFabricTexture, getWoodTexture } from "../textures/proceduralTextures";
 import { Monitor } from "./Monitor";
+import { RoleSignPost } from "./RoleSignPost";
 
 interface DeskProps {
   position: Vec3;
   rotationY: number;
   screenColor: string;
+  roleLabel?: string;
 }
 
-export function Desk({ position, rotationY, screenColor }: DeskProps) {
+export function Desk({ position, rotationY, screenColor, roleLabel }: DeskProps) {
   const woodTexture = useMemo(() => getWoodTexture("#8B6F56"), []);
   const dividerTexture = useMemo(() => getFabricTexture("#252E3D"), []);
 
@@ -70,6 +72,11 @@ export function Desk({ position, rotationY, screenColor }: DeskProps) {
 
       {/* Glowing monitor */}
       <Monitor position={[-0.08, 0.775, -0.18]} screenColor={screenColor} />
+
+      {/* Hanging neon role signpost */}
+      {roleLabel && (
+        <RoleSignPost position={[-0.84, 0.775, -0.35]} label={roleLabel} color={screenColor} />
+      )}
     </group>
   );
 }

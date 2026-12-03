@@ -10,15 +10,15 @@ describe("packages/protocol", () => {
   describe("AgentProfileSchema", () => {
     it("parses a valid agent profile", () => {
       const profile = AgentProfileSchema.parse({
-        id: "agent-planner",
-        name: "Planner",
-        role: "planner",
-        color: "#4C8DF6",
-        deskId: "desk-1",
+        id: "agent-director",
+        name: "Giám đốc",
+        role: "director",
+        color: "#F59E0B",
+        deskId: "desk-5",
       });
 
-      expect(profile.role).toBe("planner");
-      expect(profile.color).toBe("#4C8DF6");
+      expect(profile.role).toBe("director");
+      expect(profile.color).toBe("#F59E0B");
     });
 
     it("rejects invalid role or color", () => {
@@ -87,7 +87,8 @@ describe("packages/protocol", () => {
             taskId: "task-1",
             title: "Thiết lập WebSocket",
             status: "running",
-            assigneeId: "coder",
+            priority: "important",
+            assigneeId: "director",
           },
         },
       ];

@@ -29,25 +29,30 @@ export function createTaskOrchestrator(
     activeBudgets.set(taskId, budget);
 
     try {
-      await store.updateTask(taskId, { status: "running", assigneeId: "planner" });
+      const leadAgent = task.priority === "important" ? "director" : "planner";
+      await store.updateTask(taskId, { status: "running", assigneeId: leadAgent });
       await store.appendEvent(taskId, {
         type: "task.update",
         taskId,
         title: task.title,
         status: "running",
-        assigneeId: "planner",
+        priority: task.priority,
+        assigneeId: leadAgent,
       });
 
       if (config.mockMode || !config.geminiApiKey) {
         await store.appendEvent(taskId, {
           type: "agent.state",
-          agentId: "planner",
+          agentId: leadAgent,
           state: "thinking",
         });
         await store.appendEvent(taskId, {
           type: "agent.say",
-          agentId: "planner",
-          text: `Đã nhận nhiệm vụ: ${task.title}`,
+          agentId: leadAgent,
+          text:
+            task.priority === "important"
+              ? `Giám đốc trực tiếp phê duyệt việc quan trọng: ${task.title}`
+              : `Đã nhận nhiệm vụ: ${task.title}`,
         });
         await store.updateTask(taskId, { status: "done" });
         await store.appendEvent(taskId, {
@@ -55,15 +60,31 @@ export function createTaskOrchestrator(
           taskId,
           title: task.title,
           status: "done",
-          assigneeId: "planner",
+          priority: task.priority,
+          assigneeId: leadAgent,
         });
         return;
       }
 
+      let executiveBrief = "";
+      if (task.priority === "important") {
+        executiveBrief = await runAgentTurn({
+          taskId,
+          role: "director",
+          prompt: `IMPORTANT TASK: ${task.title}\nDetails: ${task.description || "None"}\nProvide executive direction and key quality criteria for Planner and the team.`,
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          workspaceRoot: config.workspaceRoot,
+          store,
+          budget,
+        });
+      }
+
+      await store.updateTask(taskId, { assigneeId: "planner" });
       const plan = await runAgentTurn({
         taskId,
         role: "planner",
-        prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}\nCreate a concise plan.`,
+        prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}\nCreate a concise plan.`,
         apiKey: config.geminiApiKey,
         model: config.geminiModel,
         workspaceRoot: config.workspaceRoot,
@@ -84,7 +105,7 @@ export function createTaskOrchestrator(
       });
 
       await store.updateTask(taskId, { assigneeId: "reviewer" });
-      await runAgentTurn({
+      const reviewResult = await runAgentTurn({
         taskId,
         role: "reviewer",
         prompt: `Review the work done for task "${task.title}":\n${codeResult}`,
@@ -95,13 +116,30 @@ export function createTaskOrchestrator(
         budget,
       });
 
+      let finalOwner = "reviewer";
+      if (task.priority === "important") {
+        finalOwner = "director";
+        await store.updateTask(taskId, { assigneeId: "director" });
+        await runAgentTurn({
+          taskId,
+          role: "director",
+          prompt: `Final executive sign-off for IMPORTANT task "${task.title}".\nReviewer report:\n${reviewResult}`,
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          workspaceRoot: config.workspaceRoot,
+          store,
+          budget,
+        });
+      }
+
       await store.updateTask(taskId, { status: "done" });
       await store.appendEvent(taskId, {
         type: "task.update",
         taskId,
         title: task.title,
         status: "done",
-        assigneeId: "reviewer",
+        priority: task.priority,
+        assigneeId: finalOwner,
       });
     } catch (error) {
       await store.updateTask(taskId, { status: "failed" });

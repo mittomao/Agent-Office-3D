@@ -11,6 +11,7 @@ export interface TaskRecord {
   title: string;
   description: string;
   status: "todo" | "running" | "done" | "failed";
+  priority: "normal" | "important";
   assigneeId: string | null;
   tokenBudget: number;
   tokensUsed: number;
@@ -23,6 +24,7 @@ export interface CreateTaskInput {
   id: string;
   title: string;
   description: string;
+  priority: "normal" | "important";
   tokenBudget: number;
   assigneeId?: string | null;
 }
@@ -85,6 +87,7 @@ export class InMemoryOfficeStore implements OfficeStore {
       title: input.title,
       description: input.description,
       status: "todo",
+      priority: input.priority,
       assigneeId: input.assigneeId ?? null,
       tokenBudget: input.tokenBudget,
       tokensUsed: 0,
@@ -210,6 +213,7 @@ export class PostgresOfficeStore implements OfficeStore {
         title: input.title,
         description: input.description,
         status: "todo",
+        priority: input.priority,
         assigneeId: input.assigneeId ?? null,
         tokenBudget: input.tokenBudget,
       })
@@ -253,6 +257,7 @@ export class PostgresOfficeStore implements OfficeStore {
       title: row.title,
       description: row.description,
       status: row.status as TaskRecord["status"],
+      priority: row.priority === "important" ? "important" : "normal",
       assigneeId: row.assigneeId,
       tokenBudget: row.tokenBudget,
       tokensUsed: row.tokensUsed,

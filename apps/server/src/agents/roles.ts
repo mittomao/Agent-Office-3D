@@ -8,6 +8,18 @@ export interface RoleDefinition {
 }
 
 export const AGENT_ROLES: Record<AgentRole, RoleDefinition> = {
+  director: {
+    profile: {
+      id: "director",
+      name: "Giám đốc",
+      role: "director",
+      color: "#F59E0B",
+      deskId: "desk-5",
+    },
+    systemPrompt:
+      "You are Giám đốc (Director) of Agent Office 3D. You ONLY handle important tasks: set high-level strategic direction, identify risks, and give the final executive sign-off concisely in Vietnamese.",
+    allowedTools: ["list_files", "read_file", "run_command"],
+  },
   planner: {
     profile: { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
     systemPrompt:

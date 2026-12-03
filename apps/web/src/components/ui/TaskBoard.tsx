@@ -8,6 +8,7 @@ interface ApiTask {
   title: string;
   description: string;
   status: "todo" | "running" | "done" | "failed";
+  priority?: "normal" | "important";
   assigneeId: string | null;
   tokenBudget: number;
   tokensUsed: number;
@@ -169,7 +170,14 @@ export function TaskBoard({ connectionStatus, onOpenNewTask }: TaskBoardProps) {
                       }}
                       className="cursor-pointer rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs transition hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
                     >
-                      <div className="font-semibold text-slate-100">{task.title}</div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-semibold text-slate-100">{task.title}</div>
+                        {task.priority === "important" && (
+                          <span className="shrink-0 rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#F59E0B]">
+                            Quan trọng
+                          </span>
+                        )}
+                      </div>
                       {task.description && (
                         <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">
                           {task.description}

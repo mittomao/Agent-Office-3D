@@ -10,16 +10,17 @@ describe("tasks & agents REST API (mock mode)", () => {
     const agentsRes = await app.fastify.inject({ method: "GET", url: "/agents" });
     expect(agentsRes.statusCode).toBe(200);
     const agentsBody = agentsRes.json<{ agents: { id: string }[] }>();
-    expect(agentsBody.agents).toHaveLength(4);
+    expect(agentsBody.agents).toHaveLength(5);
 
     const createRes = await app.fastify.inject({
       method: "POST",
       url: "/tasks",
-      payload: { title: "Kiểm thử API tạo tác vụ" },
+      payload: { title: "Kiểm thử API tạo tác vụ", priority: "important" },
     });
     expect(createRes.statusCode).toBe(201);
-    const created = createRes.json<{ task: { id: string; title: string } }>();
+    const created = createRes.json<{ task: { id: string; title: string; priority: string } }>();
     expect(created.task.title).toBe("Kiểm thử API tạo tác vụ");
+    expect(created.task.priority).toBe("important");
 
     const listRes = await app.fastify.inject({ method: "GET", url: "/tasks" });
     expect(listRes.statusCode).toBe(200);

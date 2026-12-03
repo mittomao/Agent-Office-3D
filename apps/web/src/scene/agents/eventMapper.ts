@@ -10,6 +10,7 @@ import {
 } from "./agentStore";
 
 const MEETING_SEATS: Record<string, AnchorId> = {
+  director: "meeting-3",
   planner: "meeting-1",
   coder: "meeting-2",
   research: "meeting-4",
@@ -17,6 +18,7 @@ const MEETING_SEATS: Record<string, AnchorId> = {
 };
 
 const LOUNGE_SPOTS: Record<string, AnchorId> = {
+  director: "lounge-1",
   planner: "lounge-1",
   coder: "lounge-2",
   research: "lounge-1",

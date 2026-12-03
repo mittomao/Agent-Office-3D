@@ -14,6 +14,7 @@ import {
 const CreateTaskBodySchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).optional().default(""),
+  priority: z.enum(["normal", "important"]).optional().default("normal"),
   tokenBudget: z.number().int().min(1000).max(200000).optional(),
 });
 
@@ -47,6 +48,7 @@ export function registerTaskRoutes(
       id: taskId,
       title: parsed.data.title,
       description: parsed.data.description,
+      priority: parsed.data.priority,
       tokenBudget: parsed.data.tokenBudget ?? config.maxTokensPerTask,
     });
 
@@ -55,6 +57,7 @@ export function registerTaskRoutes(
       taskId,
       title: task.title,
       status: "todo",
+      priority: task.priority,
     });
 
     await orchestrator.enqueueTask(taskId);
