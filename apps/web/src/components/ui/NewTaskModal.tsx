@@ -1,0 +1,170 @@
+import { Send, X } from "lucide-react";
+import { useEffect, useState } from "react";
+
+interface NewTaskModalProps {
+  open: boolean;
+  onClose: () => void;
+  onCreated?: () => void;
+}
+
+export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [tokenBudget, setTokenBudget] = useState(40000);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!title.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const response = await fetch("/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim(),
+          tokenBudget,
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json()) as { error?: string };
+        throw new Error(body.error ?? "Không thể tạo tác vụ");
+      }
+      setTitle("");
+      setDescription("");
+      onCreated?.();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Đã xảy ra lỗi");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-task-modal-title"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 id="new-task-modal-title" className="text-base font-bold">
+            Giao việc mới cho AI Agent
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng hộp thoại giao việc"
+            className="rounded-lg border border-slate-700 bg-[#0F141B] p-1.5 text-slate-400 hover:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200"
+          >
+            {error}
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            void handleSubmit(e);
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label htmlFor="task-title" className="mb-1.5 block text-xs font-medium text-slate-300">
+              Tiêu đề công việc
+            </label>
+            <input
+              id="task-title"
+              type="text"
+              required
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+              }}
+              placeholder="Ví dụ: Viết unit test cho module giỏ hàng"
+              className="w-full rounded-lg border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="task-desc" className="mb-1.5 block text-xs font-medium text-slate-300">
+              Mô tả chi tiết (tuỳ chọn)
+            </label>
+            <textarea
+              id="task-desc"
+              rows={3}
+              value={description}
+              onChange={(e) => {
+                setDescription(e.target.value);
+              }}
+              placeholder="Yêu cầu cụ thể hoặc phạm vi thư mục..."
+              className="w-full rounded-lg border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="task-budget" className="mb-1.5 flex justify-between text-xs text-slate-300">
+              <span>Ngân sách Token tối đa</span>
+              <span className="font-mono text-[#4C8DF6]">{tokenBudget.toLocaleString("en-US")}</span>
+            </label>
+            <input
+              id="task-budget"
+              type="range"
+              min={5000}
+              max={100000}
+              step={5000}
+              value={tokenBudget}
+              onChange={(e) => {
+                setTokenBudget(Number(e.target.value));
+              }}
+              className="w-full accent-[#4C8DF6]"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-700 bg-[#0F141B] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-slate-500"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || title.trim().length === 0}
+              className="flex items-center gap-1.5 rounded-lg bg-[#4C8DF6] px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-[#6aa1fa] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{submitting ? "Đang gửi..." : "Giao việc"}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

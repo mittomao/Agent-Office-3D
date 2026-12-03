@@ -1,0 +1,207 @@
+import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";
+import { Canvas } from "@react-three/fiber";
+import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
+import { useRef, type ComponentRef, type MutableRefObject } from "react";
+import { RobotAgents } from "./agents/RobotAgents";
+import { ArcadeMachine } from "./furniture/ArcadeMachine";
+import { BackWalls } from "./furniture/BackWalls";
+import { Bookshelf } from "./furniture/Bookshelf";
+import { CoffeeBar } from "./furniture/CoffeeBar";
+import { Desk } from "./furniture/Desk";
+import { Floor } from "./furniture/Floor";
+import { MeetingTable } from "./furniture/MeetingTable";
+import { InstancedOfficeChairs } from "./furniture/OfficeChair";
+import { InstancedPlants } from "./furniture/Plant";
+import { PoolTable } from "./furniture/PoolTable";
+import { Rug } from "./furniture/Rug";
+import { Sofa } from "./furniture/Sofa";
+import {
+  ARCADE_MACHINE,
+  BOOKSHELF,
+  CHAIRS,
+  COFFEE_BAR,
+  DESKS,
+  EXTRA_DESKS,
+  MEETING_TABLE,
+  PLANTS,
+  POOL_TABLE,
+  RUGS,
+  SOFA,
+} from "./layout";
+import { PerfOverlay, PerfTracker, type PerfStats } from "./PerfOverlay";
+
+const BASE_AZIMUTH = Math.PI / 4;
+const MAX_AZIMUTH_DELTA = (25 * Math.PI) / 180;
+const PAN_LIMIT = 4.5;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> }) {
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
+
+  const handleControlsChange = () => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.target.x = clamp(controls.target.x, -PAN_LIMIT, PAN_LIMIT);
+    controls.target.y = clamp(controls.target.y, -0.5, 1.5);
+    controls.target.z = clamp(controls.target.z, -PAN_LIMIT, PAN_LIMIT);
+  };
+
+  return (
+    <>
+      <color attach="background" args={["#0F141B"]} />
+
+      {/* Baked procedural IBL for crisp glass, metal, and visor reflections */}
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={1.6}
+          color="#b8d4ff"
+          position={[8, 6, -10]}
+          scale={[14, 6, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.4}
+          color="#ffd49e"
+          position={[-8, 6, -6]}
+          scale={[10, 6, 1]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={0.9}
+          color="#e2e8f0"
+          position={[0, 12, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[12, 12, 1]}
+        />
+      </Environment>
+
+      {/* Exactly 4 realtime lights */}
+      <ambientLight intensity={0.55} color="#b8cde8" />
+      <directionalLight
+        position={[11, 16, 11]}
+        intensity={1.45}
+        color="#ffe8cc"
+        castShadow
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-camera-near={1}
+        shadow-camera-far={45}
+        shadow-camera-left={-10}
+        shadow-camera-right={10}
+        shadow-camera-top={10}
+        shadow-camera-bottom={-10}
+        shadow-bias={-0.0004}
+      />
+      <pointLight
+        position={[-5.2, 2.7, -4.1]}
+        intensity={38}
+        distance={11}
+        decay={1.5}
+        color="#ffc478"
+      />
+      <pointLight
+        position={[0.8, 2.5, -5.8]}
+        intensity={34}
+        distance={10}
+        decay={1.5}
+        color="#ffbe73"
+      />
+
+      <OrbitControls
+        ref={controlsRef}
+        makeDefault
+        enableDamping
+        dampingFactor={0.08}
+        minAzimuthAngle={BASE_AZIMUTH - MAX_AZIMUTH_DELTA}
+        maxAzimuthAngle={BASE_AZIMUTH + MAX_AZIMUTH_DELTA}
+        minPolarAngle={Math.PI / 6}
+        maxPolarAngle={Math.PI / 2.6}
+        minZoom={28}
+        maxZoom={90}
+        onChange={handleControlsChange}
+      />
+
+      {/* Architecture */}
+      <Floor />
+      <ContactShadows
+        position={[0, 0.016, 0]}
+        opacity={0.45}
+        scale={22}
+        blur={1.8}
+        far={2.5}
+        resolution={512}
+        frames={1}
+      />
+      <BackWalls />
+
+      {/* Rugs */}
+      {RUGS.map((rug) => (
+        <Rug key={rug.id} {...rug} />
+      ))}
+
+      {/* Agent desks + extra right-side workstations */}
+      {DESKS.map((desk) => (
+        <Desk
+          key={desk.id}
+          position={desk.position}
+          rotationY={desk.rotationY}
+          screenColor={desk.screenColor}
+        />
+      ))}
+      {EXTRA_DESKS.map((desk) => (
+        <Desk
+          key={desk.id}
+          position={desk.position}
+          rotationY={desk.rotationY}
+          screenColor={desk.screenColor}
+        />
+      ))}
+
+      {/* Meeting room, lounge & entertainment */}
+      <MeetingTable position={MEETING_TABLE.position} rotationY={MEETING_TABLE.rotationY} />
+      <Sofa position={SOFA.position} rotationY={SOFA.rotationY} />
+      <Bookshelf position={BOOKSHELF.position} rotationY={BOOKSHELF.rotationY} />
+      <PoolTable position={POOL_TABLE.position} rotationY={POOL_TABLE.rotationY} />
+      <ArcadeMachine position={ARCADE_MACHINE.position} rotationY={ARCADE_MACHINE.rotationY} />
+      <CoffeeBar position={COFFEE_BAR.position} rotationY={COFFEE_BAR.rotationY} />
+
+      {/* Instanced repeated items */}
+      <InstancedOfficeChairs items={CHAIRS} />
+      <InstancedPlants items={PLANTS} />
+
+      {/* Animated Robot Agents */}
+      <RobotAgents />
+
+      {import.meta.env.DEV && <PerfTracker statsRef={statsRef} />}
+
+      <EffectComposer multisampling={0}>
+        <N8AO aoRadius={0.45} intensity={1.8} distanceFalloff={0.8} />
+        <Bloom mipmapBlur luminanceThreshold={0.95} intensity={0.6} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      </EffectComposer>
+    </>
+  );
+}
+
+export function OfficeScene() {
+  const statsRef = useRef<PerfStats>({ fps: 0, drawCalls: 0, triangles: 0 });
+
+  return (
+    <div className="relative h-full w-full">
+      <Canvas
+        shadows
+        dpr={[1, 2]}
+        orthographic
+        camera={{ position: [18, 14.5, 18], zoom: 44, near: 0.1, far: 120 }}
+      >
+        <OfficeContents statsRef={statsRef} />
+      </Canvas>
+      <PerfOverlay statsRef={statsRef} />
+    </div>
+  );
+}

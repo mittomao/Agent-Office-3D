@@ -1,0 +1,192 @@
+import { Queue, Worker, type ConnectionOptions } from "bullmq";
+import { Redis } from "ioredis";
+import { TaskBudgetTracker } from "../agents/budget.js";
+import { runAgentTurn } from "../agents/runtime.js";
+import type { ServerConfig } from "../config.js";
+import type { OfficeStore } from "../db/eventStore.js";
+
+export interface TaskOrchestrator {
+  enqueueTask: (taskId: string) => Promise<void>;
+  cancelTask: (taskId: string) => Promise<boolean>;
+  close: () => Promise<void>;
+}
+
+interface TaskJobData {
+  taskId: string;
+}
+
+export function createTaskOrchestrator(
+  config: ServerConfig,
+  store: OfficeStore,
+): TaskOrchestrator {
+  const activeBudgets = new Map<string, TaskBudgetTracker>();
+
+  const runPipeline = async (taskId: string): Promise<void> => {
+    const task = await store.getTask(taskId);
+    if (!task) return;
+
+    const budget = new TaskBudgetTracker(task.tokenBudget, config.taskTimeoutMs);
+    activeBudgets.set(taskId, budget);
+
+    try {
+      await store.updateTask(taskId, { status: "running", assigneeId: "planner" });
+      await store.appendEvent(taskId, {
+        type: "task.update",
+        taskId,
+        title: task.title,
+        status: "running",
+        assigneeId: "planner",
+      });
+
+      if (config.mockMode || !config.geminiApiKey) {
+        await store.appendEvent(taskId, {
+          type: "agent.state",
+          agentId: "planner",
+          state: "thinking",
+        });
+        await store.appendEvent(taskId, {
+          type: "agent.say",
+          agentId: "planner",
+          text: `Đã nhận nhiệm vụ: ${task.title}`,
+        });
+        await store.updateTask(taskId, { status: "done" });
+        await store.appendEvent(taskId, {
+          type: "task.update",
+          taskId,
+          title: task.title,
+          status: "done",
+          assigneeId: "planner",
+        });
+        return;
+      }
+
+      const plan = await runAgentTurn({
+        taskId,
+        role: "planner",
+        prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}\nCreate a concise plan.`,
+        apiKey: config.geminiApiKey,
+        model: config.geminiModel,
+        workspaceRoot: config.workspaceRoot,
+        store,
+        budget,
+      });
+
+      await store.updateTask(taskId, { assigneeId: "coder" });
+      const codeResult = await runAgentTurn({
+        taskId,
+        role: "coder",
+        prompt: `Implement this plan for task "${task.title}":\n${plan}`,
+        apiKey: config.geminiApiKey,
+        model: config.geminiModel,
+        workspaceRoot: config.workspaceRoot,
+        store,
+        budget,
+      });
+
+      await store.updateTask(taskId, { assigneeId: "reviewer" });
+      await runAgentTurn({
+        taskId,
+        role: "reviewer",
+        prompt: `Review the work done for task "${task.title}":\n${codeResult}`,
+        apiKey: config.geminiApiKey,
+        model: config.geminiModel,
+        workspaceRoot: config.workspaceRoot,
+        store,
+        budget,
+      });
+
+      await store.updateTask(taskId, { status: "done" });
+      await store.appendEvent(taskId, {
+        type: "task.update",
+        taskId,
+        title: task.title,
+        status: "done",
+        assigneeId: "reviewer",
+      });
+    } catch (error) {
+      await store.updateTask(taskId, { status: "failed" });
+      await store.appendEvent(taskId, {
+        type: "task.update",
+        taskId,
+        title: task.title,
+        status: "failed",
+      });
+      await store.appendEvent(taskId, {
+        type: "agent.say",
+        agentId: "planner",
+        text: error instanceof Error ? error.message : "Tác vụ thất bại",
+      });
+    } finally {
+      budget.dispose();
+      activeBudgets.delete(taskId);
+    }
+  };
+
+  if (config.mockMode) {
+    return {
+      enqueueTask: async (taskId) => {
+        void runPipeline(taskId);
+        await Promise.resolve();
+      },
+      cancelTask: async (taskId) => {
+        const budget = activeBudgets.get(taskId);
+        if (budget) {
+          budget.cancel("Người dùng đã hủy tác vụ");
+          return true;
+        }
+        const task = await store.getTask(taskId);
+        if (!task || task.status === "done" || task.status === "failed") return false;
+        await store.updateTask(taskId, { status: "failed" });
+        await store.appendEvent(taskId, {
+          type: "task.update",
+          taskId,
+          title: task.title,
+          status: "failed",
+        });
+        return true;
+      },
+      close: () => Promise.resolve(),
+    };
+  }
+
+  const redisClient = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
+  redisClient.on("error", (err: Error) => {
+    console.error("[redis-queue] error:", err.message);
+  });
+  const connection = redisClient as unknown as ConnectionOptions;
+  const queue = new Queue<TaskJobData>("office-tasks", { connection });
+  const worker = new Worker<TaskJobData>(
+    "office-tasks",
+    async (job) => {
+      await runPipeline(job.data.taskId);
+    },
+    { connection, concurrency: 2 },
+  );
+
+  return {
+    enqueueTask: async (taskId) => {
+      await queue.add("run-task", { taskId });
+    },
+    cancelTask: async (taskId) => {
+      const budget = activeBudgets.get(taskId);
+      if (budget) {
+        budget.cancel("Người dùng đã hủy tác vụ");
+        return true;
+      }
+      const task = await store.getTask(taskId);
+      if (!task || task.status === "done" || task.status === "failed") return false;
+      await store.updateTask(taskId, { status: "failed" });
+      await store.appendEvent(taskId, {
+        type: "task.update",
+        taskId,
+        title: task.title,
+        status: "failed",
+      });
+      return true;
+    },
+    close: async () => {
+      await worker.close();
+      await queue.close();
+    },
+  };
+}

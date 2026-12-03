@@ -1,0 +1,214 @@
+import { AlertTriangle, Ban, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
+import { TaskDetailModal, type TaskDetailItem } from "./TaskDetailModal";
+
+interface ApiTask {
+  id: string;
+  title: string;
+  description: string;
+  status: "todo" | "running" | "done" | "failed";
+  assigneeId: string | null;
+  tokenBudget: number;
+  tokensUsed: number;
+}
+
+const COLUMNS: readonly {
+  status: ApiTask["status"];
+  label: string;
+  badgeClass: string;
+}[] = [
+  { status: "todo", label: "Cần làm", badgeClass: "bg-slate-700/60 text-slate-200" },
+  { status: "running", label: "Đang chạy", badgeClass: "bg-[#4C8DF6]/20 text-[#4C8DF6]" },
+  { status: "done", label: "Hoàn thành", badgeClass: "bg-[#5BD68A]/20 text-[#5BD68A]" },
+  { status: "failed", label: "Thất bại", badgeClass: "bg-rose-500/20 text-rose-300" },
+];
+
+interface TaskBoardProps {
+  connectionStatus: ConnectionStatus;
+  onOpenNewTask: () => void;
+}
+
+export function TaskBoard({ connectionStatus, onOpenNewTask }: TaskBoardProps) {
+  const [tasks, setTasks] = useState<ApiTask[]>([]);
+  const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const liveTasks = useEventStore((s) => s.tasks);
+
+  const loadTasks = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/tasks");
+      if (!response.ok) {
+        throw new Error("Không thể tải danh sách tác vụ");
+      }
+      const data = (await response.json()) as { tasks: ApiTask[] };
+      setTasks(data.tasks);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi tải dữ liệu");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTasks();
+  }, [loadTasks, liveTasks]);
+
+  const handleCancel = async (taskId: string) => {
+    try {
+      await fetch(`/tasks/${taskId}/cancel`, { method: "POST" });
+      await loadTasks();
+    } catch {
+      setError("Không thể hủy tác vụ");
+    }
+  };
+
+  return (
+    <section className="flex h-full flex-col overflow-hidden bg-[#0F141B] p-6 text-slate-100">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">Bảng công việc</h2>
+          <p className="text-xs text-slate-400">
+            Theo dõi tiến độ xử lý của nhóm AI Agent theo thời gian thực.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void loadTasks();
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#1A212C] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenNewTask}
+            className="flex items-center gap-1.5 rounded-xl bg-[#4C8DF6] px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-[#6aa1fa] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Giao việc mới</span>
+          </button>
+        </div>
+      </div>
+
+      {connectionStatus === "disconnected" && (
+        <div
+          role="status"
+          className="mb-4 flex items-center gap-2 rounded-xl border border-[#F08A5D]/40 bg-[#F08A5D]/10 px-4 py-2.5 text-xs text-[#F08A5D]"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Mất kết nối WebSocket — đang tự động kết nối lại...</span>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      {loading && tasks.length === 0 ? (
+        <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-4">
+          {COLUMNS.map((col) => (
+            <div
+              key={col.status}
+              className="animate-pulse rounded-2xl border border-slate-800 bg-[#1A212C] p-4"
+            >
+              <div className="mb-3 h-4 w-24 rounded bg-slate-700" />
+              <div className="h-20 rounded-xl bg-slate-800/70" />
+            </div>
+          ))}
+        </div>
+      ) : tasks.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#1A212C]/50 p-8 text-center">
+          <p className="text-sm font-medium text-slate-300">Chưa có tác vụ nào được giao</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Nhấn &ldquo;Giao việc mới&rdquo; để đội ngũ AI Agent bắt đầu làm việc.
+          </p>
+        </div>
+      ) : (
+        <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-4">
+          {COLUMNS.map((col) => {
+            const colTasks = tasks.filter((t) => t.status === col.status);
+            return (
+              <div
+                key={col.status}
+                className="flex flex-col rounded-2xl border border-slate-800 bg-[#1A212C] p-3.5"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200">{col.label}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] ${col.badgeClass}`}>
+                    {colTasks.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 overflow-y-auto">
+                  {colTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setSelectedTask(task);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedTask(task);
+                        }
+                      }}
+                      className="cursor-pointer rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs transition hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+                    >
+                      <div className="font-semibold text-slate-100">{task.title}</div>
+                      {task.description && (
+                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">
+                          {task.description}
+                        </p>
+                      )}
+                      <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
+                        <span>{task.assigneeId ?? "Chờ phân công"}</span>
+                        <span className="font-mono">
+                          {task.tokensUsed}/{task.tokenBudget}
+                        </span>
+                      </div>
+                      {task.status === "running" && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCancel(task.id);
+                          }}
+                          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 py-1 text-[11px] text-rose-300 hover:bg-rose-950/70 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        >
+                          <Ban className="h-3 w-3" aria-hidden="true" />
+                          <span>Hủy tác vụ</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <TaskDetailModal
+        task={selectedTask}
+        onClose={() => {
+          setSelectedTask(null);
+        }}
+      />
+    </section>
+  );
+}

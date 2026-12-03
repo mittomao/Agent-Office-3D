@@ -1,0 +1,142 @@
+import websocket from "@fastify/websocket";
+import { safeParseEventEnvelope, type EventEnvelope } from "@agent-office/protocol";
+import Fastify, { type FastifyInstance } from "fastify";
+import { z } from "zod";
+import { AuthService } from "./auth/authService.js";
+import type { ServerConfig } from "./config.js";
+import { createDbConnection, type DbConnection } from "./db/client.js";
+import {
+  InMemoryOfficeStore,
+  PostgresOfficeStore,
+  type OfficeStore,
+} from "./db/eventStore.js";
+import { MockEventRunner } from "./mock/runner.js";
+import { createInMemoryPubSub, createRedisPubSub, type EventPubSub } from "./queue/pubsub.js";
+import { createTaskOrchestrator, type TaskOrchestrator } from "./queue/taskQueue.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerTaskRoutes } from "./routes/tasks.js";
+
+interface WsClient {
+  readyState: number;
+  OPEN: number;
+  send: (data: string) => void;
+}
+
+export interface AppServer {
+  fastify: FastifyInstance;
+  mockRunner: MockEventRunner | null;
+  store: OfficeStore;
+  orchestrator: TaskOrchestrator;
+  closeAll: () => Promise<void>;
+}
+
+const WsQuerySchema = z.object({
+  lastSeq: z.coerce.number().int().nonnegative().optional(),
+});
+
+export async function buildServer(config: ServerConfig): Promise<AppServer> {
+  const fastify = Fastify({ logger: true });
+  await fastify.register(websocket);
+
+  const clients = new Set<WsClient>();
+  let dbConn: DbConnection | null = null;
+  const pubsub: EventPubSub = config.mockMode
+    ? createInMemoryPubSub()
+    : createRedisPubSub(config.redisUrl);
+
+  const store: OfficeStore = config.mockMode
+    ? new InMemoryOfficeStore((env) => pubsub.publish(env))
+    : (() => {
+        dbConn = createDbConnection(config.databaseUrl);
+        return new PostgresOfficeStore(dbConn.db, (env) => pubsub.publish(env));
+      })();
+
+  const orchestrator = createTaskOrchestrator(config, store);
+  const authService = new AuthService(config.authSecret, true);
+  const mockRunner = config.mockMode ? new MockEventRunner() : null;
+
+  const broadcast = (envelope: EventEnvelope): void => {
+    const payload = JSON.stringify(envelope);
+    for (const client of clients) {
+      if (client.readyState === client.OPEN) {
+        client.send(payload);
+      }
+    }
+  };
+
+  const unsubPubSub = pubsub.subscribe(broadcast);
+  if (mockRunner) {
+    mockRunner.subscribe(broadcast);
+  }
+
+  fastify.get("/health", () => {
+    return {
+      status: "ok",
+      mockMode: config.mockMode,
+      uptimeSec: Math.floor(process.uptime()),
+    };
+  });
+
+  registerAuthRoutes(fastify, authService);
+  registerTaskRoutes(fastify, config, store, orchestrator);
+
+  fastify.get("/ws", { websocket: true }, (socket, request) => {
+    clients.add(socket);
+    fastify.log.info({ clientCount: clients.size }, "WebSocket client connected");
+
+    const parsedQuery = WsQuerySchema.safeParse(request.query);
+    const lastSeq = parsedQuery.success ? parsedQuery.data.lastSeq : undefined;
+    if (lastSeq !== undefined) {
+      void store.getEventsSince(lastSeq).then((missed) => {
+        for (const envelope of missed) {
+          if (socket.readyState === socket.OPEN) {
+            socket.send(JSON.stringify(envelope));
+          }
+        }
+      });
+    } else if (mockRunner) {
+      socket.send(JSON.stringify(mockRunner.emitNext()));
+    }
+
+    socket.on("message", (raw: Buffer | ArrayBuffer | Buffer[]) => {
+      try {
+        const text = typeof raw === "string" ? raw : Buffer.from(raw as Buffer).toString("utf8");
+        const parsedJson: unknown = JSON.parse(text);
+        const validation = safeParseEventEnvelope(parsedJson);
+        if (!validation.success) {
+          fastify.log.warn(
+            { issues: validation.error.issues },
+            "Rejected invalid WebSocket message",
+          );
+          return;
+        }
+        broadcast(validation.data);
+      } catch {
+        fastify.log.warn("Rejected non-JSON WebSocket message");
+      }
+    });
+
+    socket.on("close", () => {
+      clients.delete(socket);
+      fastify.log.info({ clientCount: clients.size }, "WebSocket client disconnected");
+    });
+
+    socket.on("error", (err: Error) => {
+      clients.delete(socket);
+      fastify.log.warn({ err: err.message }, "WebSocket socket error");
+    });
+  });
+
+  const closeAll = async (): Promise<void> => {
+    unsubPubSub();
+    mockRunner?.stop();
+    await orchestrator.close();
+    await pubsub.close();
+    if (dbConn) {
+      await dbConn.close();
+    }
+    await fastify.close();
+  };
+
+  return { fastify, mockRunner, store, orchestrator, closeAll };
+}

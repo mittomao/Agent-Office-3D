@@ -1,0 +1,116 @@
+import { MessageSquare, Wrench, X } from "lucide-react";
+import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
+import { useEventStore } from "../../stores/eventStore";
+
+const STATE_LABELS: Record<RobotFsmState, string> = {
+  idle: "Nghỉ ngơi",
+  walking: "Đang di chuyển",
+  sitting: "Đang ngồi",
+  working: "Đang làm việc",
+  talking: "Đang trao đổi",
+  thinking: "Đang suy nghĩ",
+};
+
+interface AgentDetailPanelProps {
+  agentId: string;
+  onClose: () => void;
+}
+
+export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
+  const profile = AGENT_PROFILES.find((a) => a.id === agentId);
+  const snapshot = useAgentUiStore((s) => s.snapshots[agentId]);
+  const events = useEventStore((s) => s.events);
+
+  if (!profile) return null;
+
+  const agentEvents = events
+    .filter((env) => "agentId" in env.event && env.event.agentId === agentId)
+    .slice(0, 12);
+
+  return (
+    <aside
+      aria-label={`Chi tiết ${profile.name}`}
+      className="fixed bottom-4 right-4 top-4 z-30 flex w-80 flex-col rounded-2xl border border-slate-800 bg-[#1A212C]/95 p-4 text-slate-100 shadow-2xl backdrop-blur"
+    >
+      <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="flex items-center gap-2.5">
+          <span className="h-3.5 w-3.5 rounded" style={{ backgroundColor: profile.color }} />
+          <div>
+            <h2 className="text-sm font-bold">{profile.name}</h2>
+            <p className="text-[11px] text-slate-400">
+              Vai trò: {profile.role} · {profile.deskId}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Đóng bảng chi tiết agent"
+          className="rounded-lg border border-slate-700 bg-[#0F141B] p-1.5 text-slate-400 hover:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="mb-4 rounded-xl border border-slate-800 bg-[#0F141B] p-3">
+        <div className="text-[11px] text-slate-400">Trạng thái hiện tại</div>
+        <div className="mt-1 text-sm font-semibold text-slate-100">
+          {STATE_LABELS[snapshot?.state ?? "idle"]}
+        </div>
+        {snapshot?.speechText && (
+          <div className="mt-2 flex items-start gap-2 rounded-lg bg-[#1A212C] p-2 text-xs text-slate-200">
+            <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5BD68A]" aria-hidden="true" />
+            <span>{snapshot.speechText}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        Hoạt động gần đây
+      </div>
+
+      <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+        {agentEvents.length === 0 ? (
+          <div className="rounded-xl border border-slate-800 bg-[#0F141B] p-4 text-center text-xs text-slate-400">
+            Chưa có sự kiện nào cho {profile.name}.
+          </div>
+        ) : (
+          agentEvents.map((env) => (
+            <div
+              key={env.id}
+              className="rounded-xl border border-slate-800 bg-[#0F141B] px-3 py-2 text-xs"
+            >
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="flex items-center gap-1 font-mono text-[#4C8DF6]">
+                  <Wrench className="h-3 w-3" aria-hidden="true" />
+                  {env.event.type}
+                </span>
+                <span>#{env.seq}</span>
+              </div>
+              {env.event.type === "agent.say" && (
+                <p className="mt-1 text-slate-200">"{env.event.text}"</p>
+              )}
+              {env.event.type === "tool.call" && (
+                <p className="mt-1 text-slate-200">
+                  {env.event.tool} ({env.event.status})
+                  {env.event.summary ? ` — ${env.event.summary}` : ""}
+                </p>
+              )}
+              {env.event.type === "agent.state" && (
+                <p className="mt-1 text-slate-300">Trạng thái: {env.event.state}</p>
+              )}
+              {env.event.type === "agent.moveTo" && (
+                <p className="mt-1 text-slate-300">
+                  Di chuyển:{" "}
+                  {typeof env.event.target === "string"
+                    ? env.event.target
+                    : `(${String(env.event.target.x)}, ${String(env.event.target.z)})`}
+                </p>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </aside>
+  );
+}

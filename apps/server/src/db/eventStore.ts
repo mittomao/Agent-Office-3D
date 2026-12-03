@@ -1,0 +1,264 @@
+import { randomUUID } from "node:crypto";
+import { parseEventEnvelope, type EventEnvelope, type OfficeEvent } from "@agent-office/protocol";
+import { asc, desc, eq, gt } from "drizzle-orm";
+import type { AppDatabase } from "./client.js";
+import { eventsTable, tasksTable } from "./schema.js";
+
+export type EventPublisher = (envelope: EventEnvelope) => Promise<void> | void;
+
+export interface TaskRecord {
+  id: string;
+  title: string;
+  description: string;
+  status: "todo" | "running" | "done" | "failed";
+  assigneeId: string | null;
+  tokenBudget: number;
+  tokensUsed: number;
+  costUsd: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateTaskInput {
+  id: string;
+  title: string;
+  description: string;
+  tokenBudget: number;
+  assigneeId?: string | null;
+}
+
+export interface OfficeStore {
+  appendEvent: (taskId: string, event: OfficeEvent) => Promise<EventEnvelope>;
+  getEventsSince: (lastSeq: number, limit?: number) => Promise<EventEnvelope[]>;
+  getTaskEvents: (taskId: string) => Promise<EventEnvelope[]>;
+  createTask: (input: CreateTaskInput) => Promise<TaskRecord>;
+  listTasks: () => Promise<TaskRecord[]>;
+  getTask: (taskId: string) => Promise<TaskRecord | null>;
+  updateTask: (
+    taskId: string,
+    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "costUsd">>,
+  ) => Promise<TaskRecord | null>;
+}
+
+export class InMemoryOfficeStore implements OfficeStore {
+  private seq = 0;
+  private readonly events: { taskId: string; envelope: EventEnvelope }[] = [];
+  private readonly tasks = new Map<string, TaskRecord>();
+  private readonly onPublish?: EventPublisher;
+
+  constructor(onPublish?: EventPublisher) {
+    this.onPublish = onPublish;
+  }
+
+  async appendEvent(taskId: string, event: OfficeEvent): Promise<EventEnvelope> {
+    this.seq += 1;
+    const envelope = parseEventEnvelope({
+      id: randomUUID(),
+      ts: Date.now(),
+      seq: this.seq,
+      event,
+    });
+    this.events.push({ taskId, envelope });
+    await this.onPublish?.(envelope);
+    return envelope;
+  }
+
+  getEventsSince(lastSeq: number, limit = 500): Promise<EventEnvelope[]> {
+    return Promise.resolve(
+      this.events
+        .filter((item) => item.envelope.seq > lastSeq)
+        .slice(0, limit)
+        .map((item) => item.envelope),
+    );
+  }
+
+  getTaskEvents(taskId: string): Promise<EventEnvelope[]> {
+    return Promise.resolve(
+      this.events.filter((item) => item.taskId === taskId).map((item) => item.envelope),
+    );
+  }
+
+  createTask(input: CreateTaskInput): Promise<TaskRecord> {
+    const now = new Date().toISOString();
+    const record: TaskRecord = {
+      id: input.id,
+      title: input.title,
+      description: input.description,
+      status: "todo",
+      assigneeId: input.assigneeId ?? null,
+      tokenBudget: input.tokenBudget,
+      tokensUsed: 0,
+      costUsd: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.tasks.set(record.id, record);
+    return Promise.resolve(record);
+  }
+
+  listTasks(): Promise<TaskRecord[]> {
+    return Promise.resolve(
+      [...this.tasks.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    );
+  }
+
+  getTask(taskId: string): Promise<TaskRecord | null> {
+    return Promise.resolve(this.tasks.get(taskId) ?? null);
+  }
+
+  updateTask(
+    taskId: string,
+    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "costUsd">>,
+  ): Promise<TaskRecord | null> {
+    const existing = this.tasks.get(taskId);
+    if (!existing) return Promise.resolve(null);
+    const updated: TaskRecord = {
+      ...existing,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this.tasks.set(taskId, updated);
+    return Promise.resolve(updated);
+  }
+}
+
+export class PostgresOfficeStore implements OfficeStore {
+  private readonly db: AppDatabase;
+  private readonly onPublish?: EventPublisher;
+  private seqInitialized = false;
+  private currentSeq = 0;
+
+  constructor(db: AppDatabase, onPublish?: EventPublisher) {
+    this.db = db;
+    this.onPublish = onPublish;
+  }
+
+  private async nextSeq(): Promise<number> {
+    if (!this.seqInitialized) {
+      const latest = await this.db
+        .select({ seq: eventsTable.seq })
+        .from(eventsTable)
+        .orderBy(desc(eventsTable.seq))
+        .limit(1);
+      this.currentSeq = latest[0]?.seq ?? 0;
+      this.seqInitialized = true;
+    }
+    this.currentSeq += 1;
+    return this.currentSeq;
+  }
+
+  async appendEvent(taskId: string, event: OfficeEvent): Promise<EventEnvelope> {
+    const seq = await this.nextSeq();
+    const envelope = parseEventEnvelope({
+      id: randomUUID(),
+      ts: Date.now(),
+      seq,
+      event,
+    });
+    await this.db.insert(eventsTable).values({
+      id: envelope.id,
+      taskId,
+      seq: envelope.seq,
+      ts: envelope.ts,
+      type: envelope.event.type,
+      payload: envelope.event,
+    });
+    await this.onPublish?.(envelope);
+    return envelope;
+  }
+
+  async getEventsSince(lastSeq: number, limit = 500): Promise<EventEnvelope[]> {
+    const rows = await this.db
+      .select()
+      .from(eventsTable)
+      .where(gt(eventsTable.seq, lastSeq))
+      .orderBy(asc(eventsTable.seq))
+      .limit(limit);
+
+    return rows.map((row) =>
+      parseEventEnvelope({
+        id: row.id,
+        ts: row.ts,
+        seq: row.seq,
+        event: row.payload,
+      }),
+    );
+  }
+
+  async getTaskEvents(taskId: string): Promise<EventEnvelope[]> {
+    const rows = await this.db
+      .select()
+      .from(eventsTable)
+      .where(eq(eventsTable.taskId, taskId))
+      .orderBy(asc(eventsTable.seq));
+
+    return rows.map((row) =>
+      parseEventEnvelope({
+        id: row.id,
+        ts: row.ts,
+        seq: row.seq,
+        event: row.payload,
+      }),
+    );
+  }
+
+  async createTask(input: CreateTaskInput): Promise<TaskRecord> {
+    const [inserted] = await this.db
+      .insert(tasksTable)
+      .values({
+        id: input.id,
+        title: input.title,
+        description: input.description,
+        status: "todo",
+        assigneeId: input.assigneeId ?? null,
+        tokenBudget: input.tokenBudget,
+      })
+      .returning();
+
+    if (!inserted) {
+      throw new Error("Failed to insert task");
+    }
+    return this.toTaskRecord(inserted);
+  }
+
+  async listTasks(): Promise<TaskRecord[]> {
+    const rows = await this.db.select().from(tasksTable).orderBy(desc(tasksTable.createdAt));
+    return rows.map((row) => this.toTaskRecord(row));
+  }
+
+  async getTask(taskId: string): Promise<TaskRecord | null> {
+    const [row] = await this.db.select().from(tasksTable).where(eq(tasksTable.id, taskId)).limit(1);
+    return row ? this.toTaskRecord(row) : null;
+  }
+
+  async updateTask(
+    taskId: string,
+    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "costUsd">>,
+  ): Promise<TaskRecord | null> {
+    const [updated] = await this.db
+      .update(tasksTable)
+      .set({
+        ...patch,
+        updatedAt: new Date(),
+      })
+      .where(eq(tasksTable.id, taskId))
+      .returning();
+
+    return updated ? this.toTaskRecord(updated) : null;
+  }
+
+  private toTaskRecord(row: typeof tasksTable.$inferSelect): TaskRecord {
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      status: row.status as TaskRecord["status"],
+      assigneeId: row.assigneeId,
+      tokenBudget: row.tokenBudget,
+      tokensUsed: row.tokensUsed,
+      costUsd: row.costUsd,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+}
