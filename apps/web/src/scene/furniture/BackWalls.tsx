@@ -28,6 +28,7 @@ export function BackWalls() {
   const skylineTexture = useMemo(() => getNightSkylineTexture(), []);
   const glassTexture = useMemo(() => getGlassReflectionTexture(), []);
   const directorDoorSign = useMemo(() => getRoleSignTexture("PHÒNG GIÁM ĐỐC", "#F59E0B"), []);
+  const meetingDoorSign = useMemo(() => getRoleSignTexture("PHÒNG HỌP", "#4C8DF6"), []);
 
   return (
     <group name="office-walls">
@@ -220,6 +221,46 @@ export function BackWalls() {
             <meshStandardMaterial color={FRAME_COLOR} metalness={0.55} roughness={0.35} />
           </mesh>
         ))}
+      </group>
+
+      {/* Meeting room doorway header beam & "PHÒNG HỌP" sign above doorway (x = -2.6, z = -3.0..-1.4) */}
+      <group position={[-2.6, 2.7, -2.2]} rotation={[0, Math.PI / 2, 0]}>
+        <mesh position={[0, 0.45, 0]}>
+          <boxGeometry args={[1.65, 0.08, 0.09]} />
+          <meshStandardMaterial color={FRAME_COLOR} metalness={0.55} roughness={0.35} />
+        </mesh>
+        <mesh position={[-0.25, 0.25, 0]}>
+          <cylinderGeometry args={[0.01, 0.01, 0.35, 6]} />
+          <meshStandardMaterial color="#94A3B8" metalness={0.8} />
+        </mesh>
+        <mesh position={[0.25, 0.25, 0]}>
+          <cylinderGeometry args={[0.01, 0.01, 0.35, 6]} />
+          <meshStandardMaterial color="#94A3B8" metalness={0.8} />
+        </mesh>
+        <mesh position={[0, 0, 0]}>
+          <boxGeometry args={[1.18, 0.44, 0.05]} />
+          <meshStandardMaterial color="#090E17" roughness={0.45} metalness={0.25} />
+        </mesh>
+        <mesh position={[0, 0, 0.028]}>
+          <planeGeometry args={[1.12, 0.4]} />
+          <meshStandardMaterial
+            map={meetingDoorSign}
+            emissiveMap={meetingDoorSign}
+            emissive="#FFFFFF"
+            emissiveIntensity={1.15}
+            roughness={0.2}
+          />
+        </mesh>
+        <mesh position={[0, 0, -0.028]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[1.12, 0.4]} />
+          <meshStandardMaterial
+            map={meetingDoorSign}
+            emissiveMap={meetingDoorSign}
+            emissive="#FFFFFF"
+            emissiveIntensity={1.15}
+            roughness={0.2}
+          />
+        </mesh>
       </group>
 
       {/* Director private office: left glass partition (x = 3.3, z = -6.8 to -2.0) */}

@@ -102,6 +102,36 @@ export const COFFEE_BAR: PlacedItem = {
   rotationY: -Math.PI / 2,
 };
 
+export const SERVER_RACK: PlacedItem = {
+  id: "tech-server-rack-1",
+  position: [-7.1, 0, 3.8],
+  rotationY: Math.PI / 2,
+};
+
+export const OFFICE_PRINTER: PlacedItem = {
+  id: "work-printer-1",
+  position: [3.2, 0, 5.5],
+  rotationY: Math.PI,
+};
+
+export const KANBAN_BOARD: PlacedItem = {
+  id: "work-kanban-board-1",
+  position: [2.2, 0, -1.2],
+  rotationY: -0.35,
+};
+
+export const FILING_CABINET: PlacedItem = {
+  id: "director-filing-cabinet-1",
+  position: [7.0, 0, -4.4],
+  rotationY: -Math.PI / 2,
+};
+
+export const FLOOR_LAMP: PlacedItem = {
+  id: "lounge-floor-lamp-1",
+  position: [-0.25, 0, -5.85],
+  rotationY: 0,
+};
+
 export const RUGS: readonly RugConfig[] = [
   { id: "rug-director", position: [5.2, 0.01, -4.0], size: [3.2, 2.6], color: "#262D3A" },
   { id: "rug-lounge", position: [0.8, 0.01, -4.4], size: [3.6, 2.6], color: "#252C38" },
@@ -180,5 +210,10 @@ export const WALKABLE_AREA: {
     { id: "obs-pool-table", minX: -5.85, maxX: -3.55, minZ: 1.85, maxZ: 3.15 },
     { id: "obs-arcade", minX: -7.5, maxX: -6.6, minZ: -0.1, maxZ: 0.7 },
     { id: "obs-coffee-bar", minX: 6.3, maxX: 7.2, minZ: -1.25, maxZ: 0.25 },
+    { id: "obs-server-rack", minX: -7.5, maxX: -6.65, minZ: 3.05, maxZ: 4.55 },
+    { id: "obs-office-printer", minX: 2.75, maxX: 3.65, minZ: 5.1, maxZ: 5.9 },
+    { id: "obs-kanban-board", minX: 1.6, maxX: 2.8, minZ: -1.5, maxZ: -0.9 },
+    { id: "obs-filing-cabinet", minX: 6.65, maxX: 7.35, minZ: -5.0, maxZ: -3.8 },
+    { id: "obs-floor-lamp", minX: -0.5, maxX: 0.0, minZ: -6.1, maxZ: -5.6 },
   ],
 };

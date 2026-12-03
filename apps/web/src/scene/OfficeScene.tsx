@@ -9,12 +9,17 @@ import { BackWalls } from "./furniture/BackWalls";
 import { Bookshelf } from "./furniture/Bookshelf";
 import { CoffeeBar } from "./furniture/CoffeeBar";
 import { Desk } from "./furniture/Desk";
+import { FilingCabinet } from "./furniture/FilingCabinet";
 import { Floor } from "./furniture/Floor";
+import { FloorLamp } from "./furniture/FloorLamp";
+import { KanbanBoard } from "./furniture/KanbanBoard";
 import { MeetingTable } from "./furniture/MeetingTable";
 import { InstancedOfficeChairs } from "./furniture/OfficeChair";
+import { OfficePrinter } from "./furniture/OfficePrinter";
 import { InstancedPlants } from "./furniture/Plant";
 import { PoolTable } from "./furniture/PoolTable";
 import { Rug } from "./furniture/Rug";
+import { ServerRack } from "./furniture/ServerRack";
 import { Sofa } from "./furniture/Sofa";
 import {
   ARCADE_MACHINE,
@@ -22,10 +27,15 @@ import {
   CHAIRS,
   COFFEE_BAR,
   DESKS,
+  FILING_CABINET,
+  FLOOR_LAMP,
+  KANBAN_BOARD,
   MEETING_TABLE,
+  OFFICE_PRINTER,
   PLANTS,
   POOL_TABLE,
   RUGS,
+  SERVER_RACK,
   SOFA,
 } from "./layout";
 import { PerfOverlay, PerfTracker, type PerfStats } from "./PerfOverlay";
@@ -161,6 +171,11 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
       <PoolTable position={POOL_TABLE.position} rotationY={POOL_TABLE.rotationY} />
       <ArcadeMachine position={ARCADE_MACHINE.position} rotationY={ARCADE_MACHINE.rotationY} />
       <CoffeeBar position={COFFEE_BAR.position} rotationY={COFFEE_BAR.rotationY} />
+      <ServerRack position={SERVER_RACK.position} rotationY={SERVER_RACK.rotationY} />
+      <OfficePrinter position={OFFICE_PRINTER.position} rotationY={OFFICE_PRINTER.rotationY} />
+      <KanbanBoard position={KANBAN_BOARD.position} rotationY={KANBAN_BOARD.rotationY} />
+      <FilingCabinet position={FILING_CABINET.position} rotationY={FILING_CABINET.rotationY} />
+      <FloorLamp position={FLOOR_LAMP.position} rotationY={FLOOR_LAMP.rotationY} />
 
       {/* Instanced repeated items */}
       <InstancedOfficeChairs items={CHAIRS} />
