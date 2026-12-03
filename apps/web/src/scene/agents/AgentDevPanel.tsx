@@ -118,6 +118,7 @@ export function AgentDevPanel() {
             type="button"
             onClick={() => {
               sendTo("lounge-1");
+              sit(selectedId);
             }}
             className="rounded border border-slate-700 bg-[#0F141B] px-2 py-1.5 hover:border-[#F08A5D]"
           >

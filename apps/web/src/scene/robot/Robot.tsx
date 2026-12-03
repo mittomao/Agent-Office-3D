@@ -199,15 +199,15 @@ export function Robot({
         <Html position={[0, 1.68, 0]} center zIndexRange={[10, 0]}>
           <div className="pointer-events-none flex flex-col items-center gap-1 select-none">
             {speechText && (
-              <div className="line-clamp-3 max-w-[180px] rounded-lg border border-slate-700 bg-[#1A212C]/95 px-2.5 py-1 text-center text-[11px] leading-snug text-slate-100 shadow-lg">
+              <div className="line-clamp-3 max-w-[180px] rounded-lg border border-slate-700 bg-[#1A212C]/95 px-2.5 py-1 text-center text-[8.25px] leading-snug text-slate-100 shadow-lg">
                 {speechText}
               </div>
             )}
             {hovered && (
-              <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-700/90 bg-[#0F141B]/90 px-2 py-0.5 text-[11px] font-medium text-slate-100 shadow">
+              <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-700/90 bg-[#0F141B]/90 px-2 py-0.5 text-[8.25px] font-medium text-slate-100 shadow">
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
                 <span>{name}</span>
-                <span className="text-[10px] text-slate-400">
+                <span className="text-[7.5px] text-slate-400">
                   {badge.icon} {badge.label}
                 </span>
               </div>

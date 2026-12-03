@@ -33,8 +33,8 @@ describe("agent FSM and command queue", () => {
       }
     }
 
-    expect(planner.x).toBeCloseTo(0.3, 1);
-    expect(planner.z).toBeCloseTo(-4.9, 1);
+    expect(planner.x).toBeCloseTo(0.37, 1);
+    expect(planner.z).toBeCloseTo(-5.72, 1);
     expect(planner.isSeated).toBe(true);
     expect(sawSpeech).toBe(true);
     expect(planner.speechText).toBeNull();

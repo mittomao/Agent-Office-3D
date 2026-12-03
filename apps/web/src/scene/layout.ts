@@ -153,8 +153,8 @@ export const ANCHORS: Record<AnchorId, AnchorPoint> = {
   "meeting-4": { id: "meeting-4", position: [-6.0, 0, -3.22], rotationY: Math.PI },
   "meeting-5": { id: "meeting-5", position: [-5.2, 0, -3.22], rotationY: Math.PI },
   "meeting-6": { id: "meeting-6", position: [-4.4, 0, -3.22], rotationY: Math.PI },
-  "lounge-1": { id: "lounge-1", position: [0.3, 0, -4.9], rotationY: 0 },
-  "lounge-2": { id: "lounge-2", position: [1.3, 0, -4.9], rotationY: 0 },
+  "lounge-1": { id: "lounge-1", position: [0.37, 0, -5.72], rotationY: 0 },
+  "lounge-2": { id: "lounge-2", position: [1.23, 0, -5.72], rotationY: 0 },
 };
 
 export const WALKABLE_AREA: {
@@ -171,7 +171,7 @@ export const WALKABLE_AREA: {
     { id: "obs-desk-4", minX: 5.0, maxX: 6.0, minZ: 2.7, maxZ: 4.5 },
     { id: "obs-desk-5", minX: 4.3, maxX: 6.1, minZ: -4.9, maxZ: -3.9 },
     { id: "obs-meeting-table", minX: -6.4, maxX: -4.0, minZ: -4.7, maxZ: -3.5 },
-    { id: "obs-sofa", minX: -0.3, maxX: 1.9, minZ: -6.35, maxZ: -5.3 },
+    { id: "obs-sofa", minX: -0.3, maxX: 1.9, minZ: -6.35, maxZ: -5.95 },
     { id: "obs-bookshelf", minX: -2.2, maxX: -0.8, minZ: -6.55, maxZ: -5.85 },
     { id: "obs-meeting-wall-right", minX: -2.75, maxX: -2.45, minZ: -6.8, maxZ: -3.2 },
     { id: "obs-meeting-wall-front", minX: -7.8, maxX: -2.45, minZ: -1.55, maxZ: -1.25 },

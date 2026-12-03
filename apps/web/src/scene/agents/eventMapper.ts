@@ -41,6 +41,7 @@ export function mapEventToAgentActions(event: OfficeEvent): void {
         sit(event.agentId);
       } else if (event.target === "lounge") {
         moveTo(event.agentId, LOUNGE_SPOTS[event.agentId] ?? "lounge-1");
+        sit(event.agentId);
       } else {
         moveTo(event.agentId, event.target);
       }

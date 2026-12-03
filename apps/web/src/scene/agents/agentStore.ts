@@ -152,7 +152,11 @@ function startNextCommand(runtime: AgentRuntime, nowMs: number): void {
       break;
     }
     case "setState": {
-      runtime.state = next.state;
+      if (next.state === "idle" && runtime.isSeated) {
+        runtime.state = "sitting";
+      } else {
+        runtime.state = next.state;
+      }
       if (next.state === "sitting" || next.state === "working") {
         runtime.isSeated = true;
       } else if (next.state === "walking") {
