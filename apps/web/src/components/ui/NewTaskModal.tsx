@@ -1,5 +1,6 @@
 import { Send, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { apiFetch } from "../../lib/api";
 
 interface NewTaskModalProps {
   open: boolean;
@@ -34,7 +35,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
     setSubmitting(true);
     setError(null);
     try {
-      const response = await fetch("/tasks", {
+      const response = await apiFetch("/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

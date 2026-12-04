@@ -20,6 +20,40 @@ interface PipelineCheckpoint {
   reviewResult?: string;
 }
 
+const IGNORED_SAY_PREFIXES = [
+  "Họp nhanh về tác vụ quan trọng:",
+  "Tiếp tục thực hiện từ bước Coder",
+  "Tiếp tục kiểm tra kết quả từ bước Reviewer",
+  "Token budget exceeded:",
+  "Đã vượt hạn mức token",
+  "Task was cancelled",
+];
+
+async function reconstructCheckpointFromEvents(
+  store: OfficeStore,
+  taskId: string,
+  priority: "normal" | "important",
+): Promise<PipelineCheckpoint> {
+  const events = await store.getTaskEvents(taskId);
+  const checkpoint: PipelineCheckpoint = {};
+  for (const env of events) {
+    if (env.event.type !== "agent.say") continue;
+    const { agentId, text } = env.event;
+    if (IGNORED_SAY_PREFIXES.some((prefix) => text.startsWith(prefix))) continue;
+
+    if (agentId === "director" && priority === "important" && checkpoint.executiveBrief === undefined) {
+      checkpoint.executiveBrief = text;
+    } else if (agentId === "planner") {
+      checkpoint.plan = text;
+    } else if (agentId === "coder") {
+      checkpoint.codeResult = text;
+    } else if (agentId === "reviewer") {
+      checkpoint.reviewResult = text;
+    }
+  }
+  return checkpoint;
+}
+
 interface TaskJobData {
   taskId: string;
 }
@@ -39,9 +73,14 @@ export function createTaskOrchestrator(
 
     const budget = new TaskBudgetTracker(task.tokenBudget, config.taskTimeoutMs, task.tokensUsed);
     activeBudgets.set(taskId, budget);
-    const checkpoint = taskCheckpoints.get(taskId) ?? {};
+    const checkpoint =
+      taskCheckpoints.get(taskId) ??
+      (task.tokensUsed > 0
+        ? await reconstructCheckpointFromEvents(store, taskId, task.priority)
+        : {});
     taskCheckpoints.set(taskId, checkpoint);
 
+    let currentAgent: "director" | "planner" | "coder" | "reviewer" = "planner";
     try {
       const leadAgent =
         checkpoint.reviewResult !== undefined
@@ -55,6 +94,7 @@ export function createTaskOrchestrator(
               : task.priority === "important"
                 ? "director"
                 : "planner";
+      currentAgent = leadAgent;
       await store.updateTask(taskId, { status: "running", assigneeId: leadAgent });
       await store.appendEvent(taskId, {
         type: "task.update",
@@ -116,6 +156,7 @@ export function createTaskOrchestrator(
 
       let executiveBrief = checkpoint.executiveBrief ?? "";
       if (task.priority === "important" && checkpoint.executiveBrief === undefined) {
+        currentAgent = "director";
         // Kickoff team meeting in the glass meeting room for important tasks
         for (const member of ["director", "planner", "research", "coder"] as const) {
           await store.appendEvent(taskId, {
@@ -162,6 +203,7 @@ export function createTaskOrchestrator(
             ? `\nRelevant past task memories:\n${relatedMemories.map((m) => `- [${m.taskId}] ${m.summary}`).join("\n")}`
             : "";
 
+        currentAgent = "planner";
         await store.updateTask(taskId, { assigneeId: "planner" });
         plan = await runAgentTurn({
           taskId,
@@ -178,6 +220,7 @@ export function createTaskOrchestrator(
 
       let codeResult = checkpoint.codeResult;
       if (codeResult === undefined) {
+        currentAgent = "coder";
         await store.updateTask(taskId, { assigneeId: "coder" });
         if (task.tokensUsed > 0) {
           await store.appendEvent(taskId, {
@@ -201,6 +244,7 @@ export function createTaskOrchestrator(
 
       let reviewResult = checkpoint.reviewResult;
       if (reviewResult === undefined) {
+        currentAgent = "reviewer";
         await store.updateTask(taskId, { assigneeId: "reviewer" });
         if (task.tokensUsed > 0 && checkpoint.codeResult !== undefined) {
           await store.appendEvent(taskId, {
@@ -225,6 +269,7 @@ export function createTaskOrchestrator(
       let finalOwner = "reviewer";
       if (task.priority === "important") {
         finalOwner = "director";
+        currentAgent = "director";
         await store.updateTask(taskId, { assigneeId: "director" });
         await runAgentTurn({
           taskId,
@@ -239,9 +284,11 @@ export function createTaskOrchestrator(
       }
 
       taskCheckpoints.delete(taskId);
+      const doneSnapshot = budget.getSnapshot();
       await store.updateTask(taskId, {
         status: "done",
-        tokensUsed: budget.getSnapshot().tokensUsed,
+        tokensUsed: doneSnapshot.tokensUsed,
+        costUsd: doneSnapshot.costUsd,
       });
       await memory.saveMemory(
         taskId,
@@ -255,24 +302,36 @@ export function createTaskOrchestrator(
         status: "done",
         priority: task.priority,
         assigneeId: finalOwner,
-        tokensUsed: budget.getSnapshot().tokensUsed,
+        tokensUsed: doneSnapshot.tokensUsed,
         tokenBudget: task.tokenBudget,
       });
     } catch (error) {
-      const usedTokens = budget.getSnapshot().tokensUsed;
-      await store.updateTask(taskId, { status: "failed", tokensUsed: usedTokens });
+      const failSnapshot = budget.getSnapshot();
+      await store.updateTask(taskId, {
+        status: "failed",
+        tokensUsed: failSnapshot.tokensUsed,
+        costUsd: failSnapshot.costUsd,
+      });
+      const failedAgent = currentAgent;
       await store.appendEvent(taskId, {
         type: "task.update",
         taskId,
         title: task.title,
         status: "failed",
-        tokensUsed: usedTokens,
+        assigneeId: failedAgent,
+        tokensUsed: failSnapshot.tokensUsed,
         tokenBudget: task.tokenBudget,
       });
+      const errorText =
+        error instanceof Error && error.message.startsWith("Token budget exceeded:")
+          ? `Đã vượt hạn mức token (${failSnapshot.tokensUsed.toLocaleString("en-US")}/${task.tokenBudget.toLocaleString("en-US")}) tại bước ${failedAgent}.`
+          : error instanceof Error
+            ? error.message
+            : "Tác vụ thất bại";
       await store.appendEvent(taskId, {
         type: "agent.say",
-        agentId: "planner",
-        text: error instanceof Error ? error.message : "Tác vụ thất bại",
+        agentId: failedAgent,
+        text: errorText,
       });
     } finally {
       budget.dispose();

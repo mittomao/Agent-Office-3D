@@ -1,5 +1,6 @@
 import { AlertTriangle, Ban, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../lib/api";
 import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
 import { RetryTaskModal, type RetryableTask } from "./RetryTaskModal";
 import { TaskDetailModal, type TaskDetailItem } from "./TaskDetailModal";
@@ -45,7 +46,7 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/tasks");
+      const response = await apiFetch("/tasks");
       if (!response.ok) {
         throw new Error("Không thể tải danh sách tác vụ");
       }
@@ -58,13 +59,25 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
     }
   }, []);
 
+  const initialLoadRef = useRef(true);
+
   useEffect(() => {
-    void loadTasks();
+    if (initialLoadRef.current) {
+      initialLoadRef.current = false;
+      void loadTasks();
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadTasks();
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [loadTasks, liveTasks]);
 
   const handleCancel = async (taskId: string) => {
     try {
-      await fetch(`/tasks/${taskId}/cancel`, { method: "POST" });
+      await apiFetch(`/tasks/${taskId}/cancel`, { method: "POST" });
       await loadTasks();
     } catch {
       setError("Không thể hủy tác vụ");
@@ -72,7 +85,7 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
   };
 
   const handleRetryConfirm = async (taskId: string, extraTokens: number) => {
-    const res = await fetch(`/tasks/${taskId}/retry`, {
+    const res = await apiFetch(`/tasks/${taskId}/retry`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ extraTokens }),
@@ -88,7 +101,7 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
     setDeletingId(taskId);
     setError(null);
     try {
-      const res = await fetch(`/tasks/${taskId}`, { method: "DELETE" });
+      const res = await apiFetch(`/tasks/${taskId}`, { method: "DELETE" });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "Không thể xóa tác vụ");

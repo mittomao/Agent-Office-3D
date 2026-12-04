@@ -1,5 +1,6 @@
 import { Check, Coins, ShieldAlert, X } from "lucide-react";
 import { useState } from "react";
+import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
 
@@ -24,7 +25,7 @@ export function ApprovalBanner() {
     setSubmittingId(current.approvalId);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/approvals/${current.approvalId}/respond`, {
+      const res = await apiFetch(`/approvals/${current.approvalId}/respond`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

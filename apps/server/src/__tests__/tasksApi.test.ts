@@ -2,12 +2,36 @@ import { describe, expect, it } from "vitest";
 import { buildServer } from "../app.js";
 import { loadConfig } from "../config.js";
 
+async function getAuthHeaders(app: Awaited<ReturnType<typeof buildServer>>): Promise<Record<string, string>> {
+  const res = await app.fastify.inject({
+    method: "POST",
+    url: "/auth/register",
+    payload: { email: "test@office.local", password: "password123", name: "Tester" },
+  });
+  const { token } = res.json<{ token: string }>();
+  return { authorization: `Bearer ${token}` };
+}
+
 describe("tasks & agents REST API (mock mode)", () => {
-  it("creates a task, lists tasks, fetches events, and returns agents", async () => {
+  it("rejects unauthenticated requests to protected endpoints with 401", async () => {
     const config = loadConfig({ MOCK: "1" });
     const app = await buildServer(config);
 
+    const tasksRes = await app.fastify.inject({ method: "GET", url: "/tasks" });
+    expect(tasksRes.statusCode).toBe(401);
+
     const agentsRes = await app.fastify.inject({ method: "GET", url: "/agents" });
+    expect(agentsRes.statusCode).toBe(401);
+
+    await app.closeAll();
+  });
+
+  it("creates a task, lists tasks, fetches events, and returns agents", async () => {
+    const config = loadConfig({ MOCK: "1" });
+    const app = await buildServer(config);
+    const headers = await getAuthHeaders(app);
+
+    const agentsRes = await app.fastify.inject({ method: "GET", url: "/agents", headers });
     expect(agentsRes.statusCode).toBe(200);
     const agentsBody = agentsRes.json<{ agents: { id: string }[] }>();
     expect(agentsBody.agents).toHaveLength(5);
@@ -15,6 +39,7 @@ describe("tasks & agents REST API (mock mode)", () => {
     const createRes = await app.fastify.inject({
       method: "POST",
       url: "/tasks",
+      headers,
       payload: { title: "Kiểm thử API tạo tác vụ", priority: "important" },
     });
     expect(createRes.statusCode).toBe(201);
@@ -22,7 +47,7 @@ describe("tasks & agents REST API (mock mode)", () => {
     expect(created.task.title).toBe("Kiểm thử API tạo tác vụ");
     expect(created.task.priority).toBe("important");
 
-    const listRes = await app.fastify.inject({ method: "GET", url: "/tasks" });
+    const listRes = await app.fastify.inject({ method: "GET", url: "/tasks", headers });
     expect(listRes.statusCode).toBe(200);
     const listBody = listRes.json<{ tasks: { id: string }[] }>();
     expect(listBody.tasks.some((t) => t.id === created.task.id)).toBe(true);
@@ -30,6 +55,7 @@ describe("tasks & agents REST API (mock mode)", () => {
     const eventsRes = await app.fastify.inject({
       method: "GET",
       url: `/tasks/${created.task.id}/events`,
+      headers,
     });
     expect(eventsRes.statusCode).toBe(200);
     const eventsBody = eventsRes.json<{ events: { seq: number }[] }>();
@@ -41,10 +67,12 @@ describe("tasks & agents REST API (mock mode)", () => {
   it("rejects empty task title with 400", async () => {
     const config = loadConfig({ MOCK: "1" });
     const app = await buildServer(config);
+    const headers = await getAuthHeaders(app);
 
     const badRes = await app.fastify.inject({
       method: "POST",
       url: "/tasks",
+      headers,
       payload: { title: "   " },
     });
     expect(badRes.statusCode).toBe(400);
@@ -55,10 +83,12 @@ describe("tasks & agents REST API (mock mode)", () => {
   it("retries a failed task and rejects retrying non-failed or missing tasks", async () => {
     const config = loadConfig({ MOCK: "1" });
     const app = await buildServer(config);
+    const headers = await getAuthHeaders(app);
 
     const createRes = await app.fastify.inject({
       method: "POST",
       url: "/tasks",
+      headers,
       payload: { title: "Tác vụ cần thử lại" },
     });
     expect(createRes.statusCode).toBe(201);
@@ -70,6 +100,7 @@ describe("tasks & agents REST API (mock mode)", () => {
     const notFailedRes = await app.fastify.inject({
       method: "POST",
       url: `/tasks/${task.id}/retry`,
+      headers,
     });
     expect(notFailedRes.statusCode).toBe(400);
 
@@ -78,6 +109,7 @@ describe("tasks & agents REST API (mock mode)", () => {
     const retryRes = await app.fastify.inject({
       method: "POST",
       url: `/tasks/${task.id}/retry`,
+      headers,
       payload: { extraTokens: 20_000 },
     });
     expect(retryRes.statusCode).toBe(200);
@@ -93,6 +125,7 @@ describe("tasks & agents REST API (mock mode)", () => {
     const missingRes = await app.fastify.inject({
       method: "POST",
       url: "/tasks/non-existent-id/retry",
+      headers,
     });
     expect(missingRes.statusCode).toBe(404);
 
@@ -101,12 +134,14 @@ describe("tasks & agents REST API (mock mode)", () => {
     const deleteRes = await app.fastify.inject({
       method: "DELETE",
       url: `/tasks/${task.id}`,
+      headers,
     });
     expect(deleteRes.statusCode).toBe(200);
 
     const deleteMissingRes = await app.fastify.inject({
       method: "DELETE",
       url: `/tasks/${task.id}`,
+      headers,
     });
     expect(deleteMissingRes.statusCode).toBe(404);
 

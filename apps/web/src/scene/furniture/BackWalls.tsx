@@ -1,5 +1,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
+import { apiFetch } from "../../lib/api";
 import { useEventStore, type ApiTaskSummary } from "../../stores/eventStore";
 import { useOfficeThemeStore } from "../../stores/officeThemeStore";
 import { AGENT_PROFILES, useAgentUiStore } from "../agents/agentStore";
@@ -70,7 +71,7 @@ export function BackWalls() {
     let active = true;
     const syncTasks = async () => {
       try {
-        const res = await fetch("/tasks");
+        const res = await apiFetch("/tasks");
         if (!res.ok) return;
         const data = (await res.json()) as { tasks?: ApiTaskSummary[] };
         if (active && Array.isArray(data.tasks)) {

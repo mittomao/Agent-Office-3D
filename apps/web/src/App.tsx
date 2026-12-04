@@ -49,9 +49,29 @@ function AuthenticatedWorkspace() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const status = useEventStore((s) => s.status);
+  const setServerMode = useEventStore((s) => s.setServerMode);
   const events = useEventStore((s) => s.events);
   const invalidCount = useEventStore((s) => s.invalidCount);
   const clearEvents = useEventStore((s) => s.clearEvents);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/health")
+      .then((r) => (r.ok ? (r.json() as Promise<{ mockMode?: boolean; model?: string }>) : null))
+      .then((data) => {
+        if (!active || !data || typeof data.mockMode !== "boolean") return;
+        setServerMode({
+          mockMode: data.mockMode,
+          model: data.model ?? (data.mockMode ? "mock" : "gemini"),
+        });
+      })
+      .catch(() => {
+        // Ignore transient health check failure
+      });
+    return () => {
+      active = false;
+    };
+  }, [status, setServerMode]);
 
   if (!user) return null;
 

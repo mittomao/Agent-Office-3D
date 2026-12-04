@@ -1,14 +1,16 @@
 import {
   BarChart3,
   Box,
+  FlaskConical,
   Kanban,
   LogOut,
   Plus,
   ScrollText,
+  Sparkles,
 } from "lucide-react";
 import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
 import type { AuthUser } from "../../stores/authStore";
-import type { ConnectionStatus } from "../../stores/eventStore";
+import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
 
 export type ActiveTab = "office" | "tasks" | "costs" | "logs";
 
@@ -52,6 +54,7 @@ export function Sidebar({
   onLogout,
 }: SidebarProps) {
   const snapshots = useAgentUiStore((s) => s.snapshots);
+  const serverMode = useEventStore((s) => s.serverMode);
   const badge = STATUS_BADGE[status];
 
   return (
@@ -188,6 +191,30 @@ export function Sidebar({
           })}
         </div>
       </div>
+
+      {serverMode && (
+        <div className="border-t border-slate-800 px-3 py-2.5">
+          <div
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+              serverMode.mockMode
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                : "border-sky-500/40 bg-sky-500/10 text-sky-300"
+            }`}
+          >
+            {serverMode.mockMode ? (
+              <>
+                <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Chế độ: Mock (Giả lập)</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Model: {serverMode.model}</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* User footer */}
       <div className="flex items-center justify-between border-t border-slate-800 p-3">

@@ -51,4 +51,16 @@ export default defineConfig({
       "/approvals": createHttpProxy("http://127.0.0.1:3005"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/three") || id.includes("node_modules/@react-three")) {
+            return "three-vendor";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });

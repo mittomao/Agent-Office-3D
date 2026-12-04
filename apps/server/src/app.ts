@@ -81,11 +81,27 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
     return {
       status: "ok",
       mockMode: config.mockMode,
+      model: config.mockMode ? "mock" : config.geminiModel,
       uptimeSec: Math.floor(process.uptime()),
     };
   });
 
   registerAuthRoutes(fastify, authService);
+
+  const PROTECTED_PREFIXES = ["/tasks", "/agents", "/approvals", "/workspace"];
+  fastify.addHook("onRequest", async (request, reply) => {
+    const pathOnly = request.url.split("?")[0] ?? request.url;
+    if (!PROTECTED_PREFIXES.some((prefix) => pathOnly === prefix || pathOnly.startsWith(`${prefix}/`))) {
+      return;
+    }
+    const header = request.headers.authorization;
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : "";
+    const user = token ? authService.verifyToken(token) : null;
+    if (!user) {
+      return reply.code(401).send({ error: "Chưa đăng nhập hoặc phiên đã hết hạn" });
+    }
+  });
+
   registerTaskRoutes(fastify, config, store, orchestrator);
   registerApprovalRoutes(fastify);
 
@@ -119,7 +135,10 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
           );
           return;
         }
-        broadcast(validation.data);
+        fastify.log.debug(
+          { type: validation.data.event.type },
+          "Ignored client-originated WebSocket event (server is source of truth)",
+        );
       } catch {
         fastify.log.warn("Rejected non-JSON WebSocket message");
       }

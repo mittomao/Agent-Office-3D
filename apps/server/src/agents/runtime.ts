@@ -56,7 +56,7 @@ async function promptAndExtendBudget(
     tool: "token_budget",
     summary: `Đã dùng ${snapshot.tokensUsed.toLocaleString("en-US")}/${currentLimit.toLocaleString("en-US")} tokens. Cấp thêm token để tiếp tục?`,
     store,
-    timeoutMs: 120_000,
+    timeoutMs: 300_000,
   });
 
   if (!decision.approved) {

@@ -1,6 +1,7 @@
 import type { EventEnvelope } from "@agent-office/protocol";
 import { FileText, MessageSquare, Play, RotateCcw, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { apiFetch } from "../../lib/api";
 import { useReplayStore } from "../../stores/replayStore";
 
 export interface TaskDetailItem {
@@ -51,8 +52,8 @@ export function TaskDetailModal({
     setSelectedFile(null);
 
     void Promise.all([
-      fetch(`/tasks/${task.id}/events`).then((r) => r.json() as Promise<{ events: EventEnvelope[] }>),
-      fetch("/workspace/files").then((r) => r.json() as Promise<{ files: string[] }>),
+      apiFetch(`/tasks/${task.id}/events`).then((r) => r.json() as Promise<{ events: EventEnvelope[] }>),
+      apiFetch("/workspace/files").then((r) => r.json() as Promise<{ files: string[] }>),
     ])
       .then(([evData, fileData]) => {
         if (!active) return;
@@ -71,7 +72,7 @@ export function TaskDetailModal({
   if (!task) return null;
 
   const handlePreviewFile = async (filePath: string) => {
-    const res = await fetch(`/workspace/file?path=${encodeURIComponent(filePath)}`);
+    const res = await apiFetch(`/workspace/file?path=${encodeURIComponent(filePath)}`);
     if (!res.ok) return;
     const data = (await res.json()) as { path: string; content: string };
     setSelectedFile(data);
@@ -179,21 +180,38 @@ export function TaskDetailModal({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {sayEvents.map((env) =>
-                    env.event.type === "agent.say" ? (
+                  {sayEvents.map((env) => {
+                    if (env.event.type !== "agent.say") return null;
+                    const isErrorMsg =
+                      env.event.text.startsWith("Token budget exceeded:") ||
+                      env.event.text.startsWith("Đã vượt hạn mức token") ||
+                      env.event.text.startsWith("Task was cancelled");
+                    return (
                       <div
                         key={env.id}
-                        className="rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs"
+                        className={`rounded-xl border p-3 text-xs ${
+                          isErrorMsg
+                            ? "border-rose-500/40 bg-rose-950/30"
+                            : "border-slate-800 bg-[#0F141B]"
+                        }`}
                       >
-                        <div className="mb-1 font-semibold capitalize text-[#4C8DF6]">
-                          {env.event.agentId}
+                        <div
+                          className={`mb-1 font-semibold capitalize ${
+                            isErrorMsg ? "text-rose-400" : "text-[#4C8DF6]"
+                          }`}
+                        >
+                          {isErrorMsg ? `Lỗi tại ${task.assigneeId ?? env.event.agentId}` : env.event.agentId}
                         </div>
-                        <p className="whitespace-pre-wrap leading-relaxed text-slate-200">
+                        <p
+                          className={`whitespace-pre-wrap leading-relaxed ${
+                            isErrorMsg ? "text-rose-200" : "text-slate-200"
+                          }`}
+                        >
                           {env.event.text}
                         </p>
                       </div>
-                    ) : null,
-                  )}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -1,5 +1,6 @@
 import { Coins, Cpu, RefreshCw, TrendingUp } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
 
@@ -21,7 +22,7 @@ export function CostDashboard() {
   const loadTasks = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/tasks");
+      const res = await apiFetch("/tasks");
       if (!res.ok) return;
       const data = (await res.json()) as { tasks?: CostTaskItem[] };
       if (Array.isArray(data.tasks)) {
@@ -32,8 +33,20 @@ export function CostDashboard() {
     }
   }, []);
 
+  const initialLoadRef = useRef(true);
+
   useEffect(() => {
-    void loadTasks();
+    if (initialLoadRef.current) {
+      initialLoadRef.current = false;
+      void loadTasks();
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadTasks();
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [loadTasks, liveTasks]);
 
   const totalTokens = tasks.reduce((sum, t) => sum + t.tokensUsed, 0);

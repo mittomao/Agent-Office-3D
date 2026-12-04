@@ -15,8 +15,14 @@ export interface ApiTaskSummary {
 
 const MAX_EVENTS = 200;
 
+export interface ServerModeInfo {
+  mockMode: boolean;
+  model: string;
+}
+
 interface EventStoreState {
   status: ConnectionStatus;
+  serverMode: ServerModeInfo | null;
   events: EventEnvelope[];
   lastSeq: number;
   tasks: Record<string, TaskUpdateEvent>;
@@ -25,6 +31,7 @@ interface EventStoreState {
   pendingApprovals: ApprovalRequestEvent[];
   invalidCount: number;
   setStatus: (status: ConnectionStatus) => void;
+  setServerMode: (mode: ServerModeInfo) => void;
   setApiTasks: (tasks: ApiTaskSummary[]) => void;
   addEvent: (envelope: EventEnvelope) => void;
   dismissApproval: (approvalId: string) => void;
@@ -34,6 +41,7 @@ interface EventStoreState {
 
 export const useEventStore = create<EventStoreState>((set) => ({
   status: "disconnected",
+  serverMode: null,
   events: [],
   lastSeq: 0,
   tasks: {},
@@ -43,6 +51,9 @@ export const useEventStore = create<EventStoreState>((set) => ({
   invalidCount: 0,
   setStatus: (status) => {
     set({ status });
+  },
+  setServerMode: (serverMode) => {
+    set({ serverMode });
   },
   setApiTasks: (apiTasks) => {
     set({ apiTasks });
