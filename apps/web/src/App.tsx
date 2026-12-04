@@ -5,6 +5,7 @@ import { EventDebugList } from "./components/EventDebugList";
 import { AgentDetailPanel } from "./components/ui/AgentDetailPanel";
 import { MobileOfficeView } from "./components/ui/MobileOfficeView";
 import { NewTaskModal } from "./components/ui/NewTaskModal";
+import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
 import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
 import { TaskBoard } from "./components/ui/TaskBoard";
 import { useEventSocket } from "./hooks/useEventSocket";
@@ -87,6 +88,7 @@ function AuthenticatedWorkspace() {
               <>
                 <OfficeScene />
                 <AgentDevPanel />
+                <OfficeStatusBar connectionStatus={status} />
               </>
             )}
 

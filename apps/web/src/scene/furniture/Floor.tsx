@@ -1,21 +1,21 @@
 import { useMemo } from "react";
 import { FLOOR_SIZE } from "../layout";
-import { getFloorTileTexture } from "../textures/proceduralTextures";
+import { getWarmWoodFloorTexture } from "../textures/proceduralTextures";
 
 export function Floor() {
   const { width, depth, thickness } = FLOOR_SIZE;
-  const floorTexture = useMemo(() => getFloorTileTexture(), []);
+  const floorTexture = useMemo(() => getWarmWoodFloorTexture(), []);
 
   return (
     <group name="office-floor">
-      {/* Main floor slab */}
+      {/* Main warm wood plank floor slab */}
       <mesh position={[0, -thickness / 2, 0]} receiveShadow>
         <boxGeometry args={[width, thickness, depth]} />
         <meshStandardMaterial
           map={floorTexture}
-          color="#FFFFFF"
-          roughness={0.68}
-          metalness={0.12}
+          color="#E2D5C5"
+          roughness={0.64}
+          metalness={0.05}
         />
       </mesh>
 

@@ -1,6 +1,7 @@
 import type { AgentProfile, OfficeEvent } from "@agent-office/protocol";
 
 export const MOCK_AGENTS: readonly AgentProfile[] = [
+  { id: "director", name: "Giám đốc", role: "director", color: "#F59E0B", deskId: "desk-5" },
   { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
   { id: "coder", name: "Coder", role: "coder", color: "#5BD68A", deskId: "desk-2" },
   { id: "research", name: "Research", role: "research", color: "#8B5CF6", deskId: "desk-3" },
@@ -14,6 +15,18 @@ export const MOCK_EVENT_SCRIPT: readonly OfficeEvent[] = [
     title: "Phân tích kiến trúc WebSocket thời gian thực",
     status: "todo",
     assigneeId: "planner",
+    tokensUsed: 0,
+    tokenBudget: 40000,
+  },
+  {
+    type: "task.update",
+    taskId: "task-102",
+    title: "Tối ưu độ trễ đồng bộ trạng thái 3D",
+    status: "todo",
+    priority: "important",
+    assigneeId: "coder",
+    tokensUsed: 0,
+    tokenBudget: 40000,
   },
   {
     type: "agent.state",
@@ -62,11 +75,13 @@ export const MOCK_EVENT_SCRIPT: readonly OfficeEvent[] = [
     title: "Phân tích kiến trúc WebSocket thời gian thực",
     status: "running",
     assigneeId: "coder",
+    tokensUsed: 3450,
+    tokenBudget: 40000,
   },
   {
     type: "agent.moveTo",
     agentId: "coder",
-    target: { x: 2.5, z: -1.5 },
+    target: "desk",
   },
   {
     type: "agent.state",
@@ -123,6 +138,8 @@ export const MOCK_EVENT_SCRIPT: readonly OfficeEvent[] = [
     title: "Phân tích kiến trúc WebSocket thời gian thực",
     status: "done",
     assigneeId: "reviewer",
+    tokensUsed: 7280,
+    tokenBudget: 40000,
   },
   {
     type: "agent.moveTo",

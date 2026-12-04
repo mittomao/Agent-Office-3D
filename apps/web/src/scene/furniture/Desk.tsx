@@ -1,7 +1,7 @@
 import { RoundedBox } from "@react-three/drei";
 import { useMemo } from "react";
 import type { Vec3 } from "../layout";
-import { getFabricTexture, getWoodTexture } from "../textures/proceduralTextures";
+import { getWoodTexture } from "../textures/proceduralTextures";
 import { Monitor } from "./Monitor";
 import { RoleSignPost } from "./RoleSignPost";
 
@@ -13,19 +13,13 @@ interface DeskProps {
 }
 
 export function Desk({ position, rotationY, screenColor, roleLabel }: DeskProps) {
-  const woodTexture = useMemo(() => getWoodTexture("#8B6F56"), []);
-  const dividerTexture = useMemo(() => getFabricTexture("#252E3D"), []);
+  const woodTexture = useMemo(() => getWoodTexture("#C68B59"), []);
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Desktop with wood grain */}
+      {/* Warm light-oak desktop */}
       <RoundedBox args={[1.8, 0.07, 0.9]} radius={0.02} position={[0, 0.74, 0]} castShadow receiveShadow>
-        <meshStandardMaterial map={woodTexture} color="#FFFFFF" roughness={0.62} metalness={0.04} />
-      </RoundedBox>
-
-      {/* Low acoustic privacy divider along back edge */}
-      <RoundedBox args={[1.78, 0.42, 0.05]} radius={0.015} position={[0, 0.98, -0.42]} castShadow>
-        <meshStandardMaterial map={dividerTexture} color="#FFFFFF" roughness={0.85} />
+        <meshStandardMaterial map={woodTexture} color="#FFFFFF" roughness={0.55} metalness={0.04} />
       </RoundedBox>
 
       {/* Left leg frame */}
@@ -70,8 +64,13 @@ export function Desk({ position, rotationY, screenColor, roleLabel }: DeskProps)
         <meshStandardMaterial color="#E2E8F0" roughness={0.35} />
       </mesh>
 
-      {/* Glowing monitor */}
-      <Monitor position={[-0.08, 0.775, -0.18]} screenColor={screenColor} />
+      {/* Dual glowing monitors with clear gap */}
+      <group position={[-0.44, 0.775, -0.2]} rotation={[0, 0.14, 0]} scale={[0.72, 0.86, 0.86]}>
+        <Monitor position={[0, 0, 0]} screenColor={screenColor} roleLabel={roleLabel} />
+      </group>
+      <group position={[0.44, 0.775, -0.2]} rotation={[0, -0.14, 0]} scale={[0.72, 0.86, 0.86]}>
+        <Monitor position={[0, 0, 0]} screenColor={screenColor} roleLabel={roleLabel} />
+      </group>
 
       {/* Hanging neon role signpost */}
       {roleLabel && (

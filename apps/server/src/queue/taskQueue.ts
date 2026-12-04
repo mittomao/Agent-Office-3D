@@ -38,6 +38,8 @@ export function createTaskOrchestrator(
         status: "running",
         priority: task.priority,
         assigneeId: leadAgent,
+        tokensUsed: 0,
+        tokenBudget: task.tokenBudget,
       });
 
       if (config.mockMode || !config.geminiApiKey) {
@@ -54,7 +56,8 @@ export function createTaskOrchestrator(
               ? `Giám đốc trực tiếp phê duyệt việc quan trọng: ${task.title}`
               : `Đã nhận nhiệm vụ: ${task.title}`,
         });
-        await store.updateTask(taskId, { status: "done" });
+        const mockTokens = Math.min(task.tokenBudget, 1850);
+        await store.updateTask(taskId, { status: "done", tokensUsed: mockTokens });
         await store.appendEvent(taskId, {
           type: "task.update",
           taskId,
@@ -62,6 +65,8 @@ export function createTaskOrchestrator(
           status: "done",
           priority: task.priority,
           assigneeId: leadAgent,
+          tokensUsed: mockTokens,
+          tokenBudget: task.tokenBudget,
         });
         return;
       }
@@ -140,6 +145,8 @@ export function createTaskOrchestrator(
         status: "done",
         priority: task.priority,
         assigneeId: finalOwner,
+        tokensUsed: budget.getSnapshot().tokensUsed,
+        tokenBudget: task.tokenBudget,
       });
     } catch (error) {
       await store.updateTask(taskId, { status: "failed" });
@@ -148,6 +155,8 @@ export function createTaskOrchestrator(
         taskId,
         title: task.title,
         status: "failed",
+        tokensUsed: budget.getSnapshot().tokensUsed,
+        tokenBudget: task.tokenBudget,
       });
       await store.appendEvent(taskId, {
         type: "agent.say",

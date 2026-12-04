@@ -6,6 +6,7 @@ import {
   sit,
   stepAgentRuntime,
 } from "../scene/agents/agentStore";
+import { ANCHORS } from "../scene/layout";
 
 describe("agent FSM and command queue", () => {
   it("executes moveTo -> sit -> say sequentially", () => {
@@ -33,8 +34,8 @@ describe("agent FSM and command queue", () => {
       }
     }
 
-    expect(planner.x).toBeCloseTo(0.37, 1);
-    expect(planner.z).toBeCloseTo(-5.72, 1);
+    expect(planner.x).toBeCloseTo(ANCHORS["lounge-1"].position[0], 1);
+    expect(planner.z).toBeCloseTo(ANCHORS["lounge-1"].position[2], 1);
     expect(planner.isSeated).toBe(true);
     expect(sawSpeech).toBe(true);
     expect(planner.speechText).toBeNull();

@@ -4,7 +4,6 @@ import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postproce
 import { ToneMappingMode } from "postprocessing";
 import { useRef, type ComponentRef, type MutableRefObject } from "react";
 import { RobotAgents } from "./agents/RobotAgents";
-import { ArcadeMachine } from "./furniture/ArcadeMachine";
 import { BackWalls } from "./furniture/BackWalls";
 import { Bookshelf } from "./furniture/Bookshelf";
 import { CoffeeBar } from "./furniture/CoffeeBar";
@@ -12,7 +11,6 @@ import { Desk } from "./furniture/Desk";
 import { FilingCabinet } from "./furniture/FilingCabinet";
 import { Floor } from "./furniture/Floor";
 import { FloorLamp } from "./furniture/FloorLamp";
-import { KanbanBoard } from "./furniture/KanbanBoard";
 import { MeetingTable } from "./furniture/MeetingTable";
 import { InstancedOfficeChairs } from "./furniture/OfficeChair";
 import { OfficePrinter } from "./furniture/OfficePrinter";
@@ -22,14 +20,12 @@ import { Rug } from "./furniture/Rug";
 import { ServerRack } from "./furniture/ServerRack";
 import { Sofa } from "./furniture/Sofa";
 import {
-  ARCADE_MACHINE,
   BOOKSHELF,
   CHAIRS,
   COFFEE_BAR,
   DESKS,
   FILING_CABINET,
   FLOOR_LAMP,
-  KANBAN_BOARD,
   MEETING_TABLE,
   OFFICE_PRINTER,
   PLANTS,
@@ -37,6 +33,8 @@ import {
   RUGS,
   SERVER_RACK,
   SOFA,
+  SOFA_CENTER,
+  SOFA_CORNER,
 } from "./layout";
 import { PerfOverlay, PerfTracker, type PerfStats } from "./PerfOverlay";
 
@@ -90,11 +88,11 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
       </Environment>
 
       {/* Exactly 4 realtime lights */}
-      <ambientLight intensity={0.55} color="#b8cde8" />
+      <ambientLight intensity={0.6} color="#dce8f8" />
       <directionalLight
-        position={[11, 16, 11]}
-        intensity={1.45}
-        color="#ffe8cc"
+        position={[12, 14, -8]}
+        intensity={1.55}
+        color="#ffd6a5"
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -107,18 +105,18 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
         shadow-bias={-0.0004}
       />
       <pointLight
-        position={[-5.2, 2.7, -4.1]}
-        intensity={38}
+        position={[-5.4, 2.7, -4.8]}
+        intensity={36}
         distance={11}
         decay={1.5}
-        color="#ffc478"
+        color="#ffbe73"
       />
       <pointLight
-        position={[0.8, 2.5, -5.8]}
-        intensity={34}
+        position={[6.85, 2.1, 6.0]}
+        intensity={32}
         distance={10}
         decay={1.5}
-        color="#ffbe73"
+        color="#ffb86c"
       />
 
       <OrbitControls
@@ -166,14 +164,18 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
 
       {/* Meeting room, lounge & entertainment */}
       <MeetingTable position={MEETING_TABLE.position} rotationY={MEETING_TABLE.rotationY} />
+      <Sofa position={SOFA_CENTER.position} rotationY={SOFA_CENTER.rotationY} />
+      <Sofa position={SOFA_CORNER.position} rotationY={SOFA_CORNER.rotationY} showCoffeeTable={false} />
       <Sofa position={SOFA.position} rotationY={SOFA.rotationY} />
       <Bookshelf position={BOOKSHELF.position} rotationY={BOOKSHELF.rotationY} />
       <PoolTable position={POOL_TABLE.position} rotationY={POOL_TABLE.rotationY} />
-      <ArcadeMachine position={ARCADE_MACHINE.position} rotationY={ARCADE_MACHINE.rotationY} />
       <CoffeeBar position={COFFEE_BAR.position} rotationY={COFFEE_BAR.rotationY} />
-      <ServerRack position={SERVER_RACK.position} rotationY={SERVER_RACK.rotationY} />
-      <OfficePrinter position={OFFICE_PRINTER.position} rotationY={OFFICE_PRINTER.rotationY} />
-      <KanbanBoard position={KANBAN_BOARD.position} rotationY={KANBAN_BOARD.rotationY} />
+      <group scale={[0.85, 0.85, 0.85]} position={SERVER_RACK.position} rotation={[0, SERVER_RACK.rotationY, 0]}>
+        <ServerRack position={[0, 0, 0]} rotationY={0} />
+      </group>
+      <group scale={[0.75, 0.75, 0.75]} position={OFFICE_PRINTER.position} rotation={[0, OFFICE_PRINTER.rotationY, 0]}>
+        <OfficePrinter position={[0, 0, 0]} rotationY={0} />
+      </group>
       <FilingCabinet position={FILING_CABINET.position} rotationY={FILING_CABINET.rotationY} />
       <FloorLamp position={FLOOR_LAMP.position} rotationY={FLOOR_LAMP.rotationY} />
 
@@ -187,8 +189,8 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
       {import.meta.env.DEV && <PerfTracker statsRef={statsRef} />}
 
       <EffectComposer multisampling={0}>
-        <N8AO aoRadius={0.45} intensity={1.8} distanceFalloff={0.8} />
-        <Bloom mipmapBlur luminanceThreshold={0.95} intensity={0.6} />
+        <N8AO aoRadius={0.45} intensity={1.7} distanceFalloff={0.8} />
+        <Bloom mipmapBlur luminanceThreshold={0.9} intensity={0.65} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       </EffectComposer>
     </>

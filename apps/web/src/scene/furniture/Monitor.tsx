@@ -6,10 +6,14 @@ interface MonitorProps {
   position: Vec3;
   rotationY?: number;
   screenColor: string;
+  roleLabel?: string;
 }
 
-export function Monitor({ position, rotationY = 0, screenColor }: MonitorProps) {
-  const screenTexture = useMemo(() => getMonitorScreenTexture(screenColor), [screenColor]);
+export function Monitor({ position, rotationY = 0, screenColor, roleLabel }: MonitorProps) {
+  const screenTexture = useMemo(
+    () => getMonitorScreenTexture(screenColor, roleLabel),
+    [screenColor, roleLabel],
+  );
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>

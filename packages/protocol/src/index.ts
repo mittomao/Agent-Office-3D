@@ -74,6 +74,8 @@ export const TaskUpdateEventSchema = z.object({
   status: TaskStatusSchema,
   priority: TaskPrioritySchema.optional(),
   assigneeId: z.string().min(1).optional(),
+  tokensUsed: z.number().int().nonnegative().optional(),
+  tokenBudget: z.number().int().positive().optional(),
 });
 export type TaskUpdateEvent = z.infer<typeof TaskUpdateEventSchema>;
 
