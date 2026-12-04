@@ -6,6 +6,7 @@ const EVENT_BADGE_STYLES: Record<OfficeEvent["type"], string> = {
   "agent.say": "bg-[#5BD68A]/20 text-[#5BD68A] border-[#5BD68A]/40",
   "tool.call": "bg-[#F08A5D]/20 text-[#F08A5D] border-[#F08A5D]/40",
   "task.update": "bg-slate-700/40 text-slate-200 border-slate-500/40",
+  "approval.request": "bg-amber-500/20 text-amber-300 border-amber-500/40",
 };
 
 function formatTime(ts: number): string {
@@ -34,6 +35,8 @@ function describeEvent(event: OfficeEvent): string {
       return `${event.agentId} gọi ${event.tool} [${event.status}]${event.summary ? ` — ${event.summary}` : ""}`;
     case "task.update":
       return `[${event.taskId}] ${event.title} → ${event.status}${event.assigneeId ? ` (${event.assigneeId})` : ""}`;
+    case "approval.request":
+      return `${event.agentId} xin duyệt ${event.tool} [${event.status}] — ${event.summary}`;
   }
 }
 

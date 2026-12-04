@@ -10,7 +10,7 @@
 | Phase 3: Agent backend | Real Gemini multi-agent execution | Postgres + Drizzle, Gemini tool-use runtime, 4 roles, sandboxed tools, BullMQ orchestrator, REST + WS API | A task is delegated and completed with a visible event stream | Done |
 | Phase 4: Connect 3D to agents | Bind live backend events to 3D | WS client with reconnect/resume (`lastSeq`), event-to-action mapper, action queue | A real task is visualized end to end | Done |
 | Phase 5: UI and interaction (MVP) | Complete user-facing product UI | Vietnamese sidebar, agent detail panel, task board, new-task modal, auth, mobile layout | A new user can log in, assign a task and follow it | Done |
-| Phase 6: Advanced | Rich collaboration & polish | Event replay, long-term memory (`pgvector`), team meetings, tool approvals, office customization, sound | Advanced workflows operate end to end | Planned |
+| Phase 6: Advanced | Rich collaboration & polish | Event replay, long-term memory (`pgvector`), team meetings, tool approvals, office customization, sound | Advanced workflows operate end to end | Done |
 | Phase 7: Optimize and harden | Production readiness & security | Performance presets, container sandbox, rate limits, cost dashboard, Playwright e2e tests | E2E suite passes and sandbox/limits verified | Planned |
 | Phase 8: Launch | Public release & observability | Cloud deployment, Langfuse/OTel & Sentry monitoring, closed beta, feedback loop | Live beta serving users with telemetry | Planned |
 

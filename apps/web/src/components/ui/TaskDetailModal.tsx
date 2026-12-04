@@ -1,6 +1,7 @@
 import type { EventEnvelope } from "@agent-office/protocol";
-import { FileText, MessageSquare, Wrench, X } from "lucide-react";
+import { FileText, MessageSquare, Play, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useReplayStore } from "../../stores/replayStore";
 
 export interface TaskDetailItem {
   id: string;
@@ -15,9 +16,10 @@ export interface TaskDetailItem {
 interface TaskDetailModalProps {
   task: TaskDetailItem | null;
   onClose: () => void;
+  onReplayStart?: () => void;
 }
 
-export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
+export function TaskDetailModal({ task, onClose, onReplayStart }: TaskDetailModalProps) {
   const [events, setEvents] = useState<EventEnvelope[]>([]);
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
@@ -97,14 +99,30 @@ export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng chi tiết tác vụ"
-            className="rounded-lg border border-slate-700 bg-[#0F141B] p-1.5 text-slate-400 hover:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-2">
+            {events.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  useReplayStore.getState().startReplay(task.title, events);
+                  onClose();
+                  onReplayStart?.();
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#4C8DF6] px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-[#6BA1FA]"
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Phát lại trên 3D</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng chi tiết tác vụ"
+              className="rounded-lg border border-slate-700 bg-[#0F141B] p-1.5 text-slate-400 hover:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-2">

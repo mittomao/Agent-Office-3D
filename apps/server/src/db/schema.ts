@@ -47,3 +47,12 @@ export const eventsTable = pgTable(
     index("events_seq_idx").on(table.seq),
   ],
 );
+
+export const memoriesTable = pgTable("memories", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull(),
+  agentId: text("agent_id").notNull(),
+  summary: text("summary").notNull(),
+  embedding: jsonb("embedding").$type<number[]>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

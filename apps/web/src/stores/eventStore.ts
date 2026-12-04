@@ -1,4 +1,4 @@
-import type { EventEnvelope, TaskUpdateEvent } from "@agent-office/protocol";
+import type { ApprovalRequestEvent, EventEnvelope, TaskUpdateEvent } from "@agent-office/protocol";
 import { create } from "zustand";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "error";
@@ -22,6 +22,7 @@ interface EventStoreState {
   tasks: Record<string, TaskUpdateEvent>;
   apiTasks: ApiTaskSummary[];
   agentTools: Record<string, string>;
+  pendingApprovals: ApprovalRequestEvent[];
   invalidCount: number;
   setStatus: (status: ConnectionStatus) => void;
   setApiTasks: (tasks: ApiTaskSummary[]) => void;
@@ -37,6 +38,7 @@ export const useEventStore = create<EventStoreState>((set) => ({
   tasks: {},
   apiTasks: [],
   agentTools: {},
+  pendingApprovals: [],
   invalidCount: 0,
   setStatus: (status) => {
     set({ status });
@@ -65,11 +67,24 @@ export const useEventStore = create<EventStoreState>((set) => ({
         };
       }
 
+      let nextApprovals = state.pendingApprovals;
+      if (envelope.event.type === "approval.request") {
+        const apr = envelope.event;
+        if (apr.status === "pending") {
+          if (!nextApprovals.some((a) => a.approvalId === apr.approvalId)) {
+            nextApprovals = [...nextApprovals, apr];
+          }
+        } else {
+          nextApprovals = nextApprovals.filter((a) => a.approvalId !== apr.approvalId);
+        }
+      }
+
       return {
         events: nextEvents,
         lastSeq: nextLastSeq,
         tasks: nextTasks,
         agentTools: nextAgentTools,
+        pendingApprovals: nextApprovals,
       };
     });
   },
@@ -77,6 +92,13 @@ export const useEventStore = create<EventStoreState>((set) => ({
     set((state) => ({ invalidCount: state.invalidCount + 1 }));
   },
   clearEvents: () => {
-    set({ events: [], lastSeq: 0, tasks: {}, agentTools: {}, invalidCount: 0 });
+    set({
+      events: [],
+      lastSeq: 0,
+      tasks: {},
+      agentTools: {},
+      pendingApprovals: [],
+      invalidCount: 0,
+    });
   },
 }));

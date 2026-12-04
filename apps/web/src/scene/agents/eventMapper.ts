@@ -70,5 +70,14 @@ export function mapEventToAgentActions(event: OfficeEvent): void {
     case "task.update": {
       break;
     }
+    case "approval.request": {
+      if (event.status === "pending") {
+        setState(event.agentId, "thinking");
+        say(event.agentId, `Chờ duyệt: ${event.summary}`);
+      } else if (event.status === "denied") {
+        say(event.agentId, "Thao tác đã bị từ chối.");
+      }
+      break;
+    }
   }
 }

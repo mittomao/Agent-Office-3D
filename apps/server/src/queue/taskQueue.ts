@@ -4,6 +4,7 @@ import { TaskBudgetTracker } from "../agents/budget.js";
 import { runAgentTurn } from "../agents/runtime.js";
 import type { ServerConfig } from "../config.js";
 import type { OfficeStore } from "../db/eventStore.js";
+import { MemoryStore } from "../db/memoryStore.js";
 
 export interface TaskOrchestrator {
   enqueueTask: (taskId: string) => Promise<void>;
@@ -18,8 +19,10 @@ interface TaskJobData {
 export function createTaskOrchestrator(
   config: ServerConfig,
   store: OfficeStore,
+  memoryStore?: MemoryStore,
 ): TaskOrchestrator {
   const activeBudgets = new Map<string, TaskBudgetTracker>();
+  const memory = memoryStore ?? new MemoryStore(null, config.mockMode ? "" : config.geminiApiKey);
 
   const runPipeline = async (taskId: string): Promise<void> => {
     const task = await store.getTask(taskId);
@@ -43,6 +46,15 @@ export function createTaskOrchestrator(
       });
 
       if (config.mockMode || !config.geminiApiKey) {
+        if (task.priority === "important") {
+          for (const member of ["director", "planner", "research", "coder"] as const) {
+            await store.appendEvent(taskId, {
+              type: "agent.moveTo",
+              agentId: member,
+              target: "meeting",
+            });
+          }
+        }
         await store.appendEvent(taskId, {
           type: "agent.state",
           agentId: leadAgent,
@@ -56,6 +68,15 @@ export function createTaskOrchestrator(
               ? `Giám đốc trực tiếp phê duyệt việc quan trọng: ${task.title}`
               : `Đã nhận nhiệm vụ: ${task.title}`,
         });
+        if (task.priority === "important") {
+          for (const member of ["director", "planner", "research", "coder"] as const) {
+            await store.appendEvent(taskId, {
+              type: "agent.moveTo",
+              agentId: member,
+              target: "desk",
+            });
+          }
+        }
         const mockTokens = Math.min(task.tokenBudget, 1850);
         await store.updateTask(taskId, { status: "done", tokensUsed: mockTokens });
         await store.appendEvent(taskId, {
@@ -73,6 +94,20 @@ export function createTaskOrchestrator(
 
       let executiveBrief = "";
       if (task.priority === "important") {
+        // Kickoff team meeting in the glass meeting room for important tasks
+        for (const member of ["director", "planner", "research", "coder"] as const) {
+          await store.appendEvent(taskId, {
+            type: "agent.moveTo",
+            agentId: member,
+            target: "meeting",
+          });
+        }
+        await store.appendEvent(taskId, {
+          type: "agent.say",
+          agentId: "director",
+          text: `Họp nhanh về tác vụ quan trọng: ${task.title}`,
+        });
+
         executiveBrief = await runAgentTurn({
           taskId,
           role: "director",
@@ -83,13 +118,30 @@ export function createTaskOrchestrator(
           store,
           budget,
         });
+
+        for (const member of ["planner", "research", "coder"] as const) {
+          await store.appendEvent(taskId, {
+            type: "agent.moveTo",
+            agentId: member,
+            target: "desk",
+          });
+        }
       }
+
+      const relatedMemories = await memory.searchMemories(
+        `${task.title} ${task.description || ""}`,
+        3,
+      );
+      const memoryContext =
+        relatedMemories.length > 0
+          ? `\nRelevant past task memories:\n${relatedMemories.map((m) => `- [${m.taskId}] ${m.summary}`).join("\n")}`
+          : "";
 
       await store.updateTask(taskId, { assigneeId: "planner" });
       const plan = await runAgentTurn({
         taskId,
         role: "planner",
-        prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}\nCreate a concise plan.`,
+        prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}${memoryContext}\nCreate a concise plan.`,
         apiKey: config.geminiApiKey,
         model: config.geminiModel,
         workspaceRoot: config.workspaceRoot,
@@ -138,6 +190,11 @@ export function createTaskOrchestrator(
       }
 
       await store.updateTask(taskId, { status: "done" });
+      await memory.saveMemory(
+        taskId,
+        finalOwner,
+        `${task.title}: ${reviewResult.slice(0, 400)}`,
+      );
       await store.appendEvent(taskId, {
         type: "task.update",
         taskId,

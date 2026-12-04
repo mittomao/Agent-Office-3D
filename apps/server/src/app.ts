@@ -10,9 +10,11 @@ import {
   PostgresOfficeStore,
   type OfficeStore,
 } from "./db/eventStore.js";
+import { MemoryStore } from "./db/memoryStore.js";
 import { MockEventRunner } from "./mock/runner.js";
 import { createInMemoryPubSub, createRedisPubSub, type EventPubSub } from "./queue/pubsub.js";
 import { createTaskOrchestrator, type TaskOrchestrator } from "./queue/taskQueue.js";
+import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 
@@ -51,7 +53,11 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
         return new PostgresOfficeStore(dbConn.db, (env) => pubsub.publish(env));
       })();
 
-  const orchestrator = createTaskOrchestrator(config, store);
+  const memoryStore = new MemoryStore(
+    dbConn ? (dbConn as DbConnection).db : null,
+    config.mockMode ? "" : config.geminiApiKey,
+  );
+  const orchestrator = createTaskOrchestrator(config, store, memoryStore);
   const authService = new AuthService(config.authSecret, true);
   const mockRunner = config.mockMode ? new MockEventRunner() : null;
 
@@ -79,6 +85,7 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
 
   registerAuthRoutes(fastify, authService);
   registerTaskRoutes(fastify, config, store, orchestrator);
+  registerApprovalRoutes(fastify);
 
   fastify.get("/ws", { websocket: true }, (socket, request) => {
     clients.add(socket);

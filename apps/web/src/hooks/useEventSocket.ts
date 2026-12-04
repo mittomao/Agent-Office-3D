@@ -2,6 +2,8 @@ import { safeParseEventEnvelope } from "@agent-office/protocol";
 import { useEffect } from "react";
 import { mapEventToAgentActions } from "../scene/agents/eventMapper";
 import { useEventStore } from "../stores/eventStore";
+import { useReplayStore } from "../stores/replayStore";
+import { playAgentPop, playApprovalAlert, playTaskDoneChime } from "../utils/soundEffects";
 
 const BASE_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
@@ -53,8 +55,18 @@ export function useEventSocket(): void {
               .getState()
               .events.some((existing) => existing.id === parsed.data.id);
             addEvent(parsed.data);
-            if (!alreadySeen) {
+            if (!alreadySeen && !useReplayStore.getState().isReplaying) {
               mapEventToAgentActions(parsed.data.event);
+              if (parsed.data.event.type === "task.update" && parsed.data.event.status === "done") {
+                playTaskDoneChime();
+              } else if (
+                parsed.data.event.type === "approval.request" &&
+                parsed.data.event.status === "pending"
+              ) {
+                playApprovalAlert();
+              } else if (parsed.data.event.type === "agent.say") {
+                playAgentPop();
+              }
             }
           } else {
             incrementInvalid();

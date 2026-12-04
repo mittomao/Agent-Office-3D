@@ -28,9 +28,10 @@ const COLUMNS: readonly {
 interface TaskBoardProps {
   connectionStatus: ConnectionStatus;
   onOpenNewTask: () => void;
+  onReplayStart?: () => void;
 }
 
-export function TaskBoard({ connectionStatus, onOpenNewTask }: TaskBoardProps) {
+export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: TaskBoardProps) {
   const [tasks, setTasks] = useState<ApiTask[]>([]);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -216,6 +217,7 @@ export function TaskBoard({ connectionStatus, onOpenNewTask }: TaskBoardProps) {
         onClose={() => {
           setSelectedTask(null);
         }}
+        onReplayStart={onReplayStart}
       />
     </section>
   );

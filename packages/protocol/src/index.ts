@@ -36,6 +36,9 @@ export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 export const TaskPrioritySchema = z.enum(["normal", "important"]);
 export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
 
+export const ApprovalStatusSchema = z.enum(["pending", "approved", "denied"]);
+export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
+
 export const AgentStateEventSchema = z.object({
   type: z.literal("agent.state"),
   agentId: z.string().min(1),
@@ -79,12 +82,23 @@ export const TaskUpdateEventSchema = z.object({
 });
 export type TaskUpdateEvent = z.infer<typeof TaskUpdateEventSchema>;
 
+export const ApprovalRequestEventSchema = z.object({
+  type: z.literal("approval.request"),
+  approvalId: z.string().min(1),
+  agentId: z.string().min(1),
+  tool: z.string().min(1),
+  summary: z.string().min(1),
+  status: ApprovalStatusSchema,
+});
+export type ApprovalRequestEvent = z.infer<typeof ApprovalRequestEventSchema>;
+
 export const OfficeEventSchema = z.discriminatedUnion("type", [
   AgentStateEventSchema,
   AgentMoveToEventSchema,
   AgentSayEventSchema,
   ToolCallEventSchema,
   TaskUpdateEventSchema,
+  ApprovalRequestEventSchema,
 ]);
 export type OfficeEvent = z.infer<typeof OfficeEventSchema>;
 

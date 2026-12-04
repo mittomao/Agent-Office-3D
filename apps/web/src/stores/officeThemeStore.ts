@@ -1,0 +1,93 @@
+import { create } from "zustand";
+
+export type LightingPreset = "sunset" | "night" | "day";
+export type FloorStyle = "walnut" | "oak" | "slate";
+
+interface PersistedPrefs {
+  lightingPreset: LightingPreset;
+  floorStyle: FloorStyle;
+  showNeonRugs: boolean;
+  soundEnabled: boolean;
+}
+
+const STORAGE_KEY = "agent-office-prefs-v1";
+
+const DEFAULT_PREFS: PersistedPrefs = {
+  lightingPreset: "sunset",
+  floorStyle: "walnut",
+  showNeonRugs: true,
+  soundEnabled: false,
+};
+
+function loadPrefs(): PersistedPrefs {
+  if (typeof window === "undefined") return DEFAULT_PREFS;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<PersistedPrefs>;
+    return {
+      lightingPreset:
+        parsed.lightingPreset === "sunset" ||
+        parsed.lightingPreset === "night" ||
+        parsed.lightingPreset === "day"
+          ? parsed.lightingPreset
+          : DEFAULT_PREFS.lightingPreset,
+      floorStyle:
+        parsed.floorStyle === "walnut" ||
+        parsed.floorStyle === "oak" ||
+        parsed.floorStyle === "slate"
+          ? parsed.floorStyle
+          : DEFAULT_PREFS.floorStyle,
+      showNeonRugs:
+        typeof parsed.showNeonRugs === "boolean"
+          ? parsed.showNeonRugs
+          : DEFAULT_PREFS.showNeonRugs,
+      soundEnabled:
+        typeof parsed.soundEnabled === "boolean"
+          ? parsed.soundEnabled
+          : DEFAULT_PREFS.soundEnabled,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function savePrefs(prefs: PersistedPrefs): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+interface OfficeThemeState extends PersistedPrefs {
+  setLightingPreset: (preset: LightingPreset) => void;
+  setFloorStyle: (style: FloorStyle) => void;
+  toggleNeonRugs: () => void;
+  toggleSound: () => void;
+}
+
+const initial = loadPrefs();
+
+export const useOfficeThemeStore = create<OfficeThemeState>((set, get) => ({
+  ...initial,
+  setLightingPreset: (lightingPreset) => {
+    set({ lightingPreset });
+    savePrefs({ ...get(), lightingPreset });
+  },
+  setFloorStyle: (floorStyle) => {
+    set({ floorStyle });
+    savePrefs({ ...get(), floorStyle });
+  },
+  toggleNeonRugs: () => {
+    const showNeonRugs = !get().showNeonRugs;
+    set({ showNeonRugs });
+    savePrefs({ ...get(), showNeonRugs });
+  },
+  toggleSound: () => {
+    const soundEnabled = !get().soundEnabled;
+    set({ soundEnabled });
+    savePrefs({ ...get(), soundEnabled });
+  },
+}));

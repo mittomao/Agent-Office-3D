@@ -3,9 +3,12 @@ import { useEffect, useState } from "react";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { EventDebugList } from "./components/EventDebugList";
 import { AgentDetailPanel } from "./components/ui/AgentDetailPanel";
+import { ApprovalBanner } from "./components/ui/ApprovalBanner";
 import { MobileOfficeView } from "./components/ui/MobileOfficeView";
 import { NewTaskModal } from "./components/ui/NewTaskModal";
+import { OfficeCustomizer } from "./components/ui/OfficeCustomizer";
 import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
+import { ReplayControls } from "./components/ui/ReplayControls";
 import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
 import { TaskBoard } from "./components/ui/TaskBoard";
 import { useEventSocket } from "./hooks/useEventSocket";
@@ -88,6 +91,9 @@ function AuthenticatedWorkspace() {
               <>
                 <OfficeScene />
                 <AgentDevPanel />
+                <OfficeCustomizer />
+                <ApprovalBanner />
+                <ReplayControls />
                 <OfficeStatusBar connectionStatus={status} />
               </>
             )}
@@ -97,6 +103,9 @@ function AuthenticatedWorkspace() {
                 connectionStatus={status}
                 onOpenNewTask={() => {
                   setNewTaskOpen(true);
+                }}
+                onReplayStart={() => {
+                  setActiveTab("office");
                 }}
               />
             )}

@@ -1,7 +1,8 @@
 import { GoogleGenAI, type Content, type FunctionCall } from "@google/genai";
 import type { AgentRole } from "@agent-office/protocol";
 import type { OfficeStore } from "../db/eventStore.js";
-import { executeSandboxedTool, TOOL_DECLARATIONS } from "../tools/registry.js";
+import { needsToolApproval, requestToolApproval } from "../tools/approvalGate.js";
+import { executeSandboxedTool, TOOL_DECLARATIONS, type ToolName } from "../tools/registry.js";
 import type { TaskBudgetTracker } from "./budget.js";
 import { AGENT_ROLES } from "./roles.js";
 
@@ -117,7 +118,28 @@ async function executeCalls(
 
     let result: Record<string, unknown>;
     try {
-      result = await executeSandboxedTool(toolName, call.args, allowedTools, workspaceRoot);
+      const approvalCheck = allowedTools.includes(toolName as ToolName)
+        ? needsToolApproval(toolName, call.args, workspaceRoot)
+        : { required: false as const };
+
+      if (approvalCheck.required) {
+        await store.appendEvent(taskId, { type: "agent.state", agentId, state: "thinking" });
+        const approved = await requestToolApproval({
+          taskId,
+          agentId,
+          tool: toolName,
+          summary: approvalCheck.summary,
+          store,
+        });
+        if (!approved) {
+          result = { error: "Người dùng đã từ chối thao tác này." };
+        } else {
+          await store.appendEvent(taskId, { type: "agent.state", agentId, state: "working" });
+          result = await executeSandboxedTool(toolName, call.args, allowedTools, workspaceRoot);
+        }
+      } else {
+        result = await executeSandboxedTool(toolName, call.args, allowedTools, workspaceRoot);
+      }
     } catch (error) {
       result = { error: error instanceof Error ? error.message : String(error) };
     }

@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { useEventStore, type ApiTaskSummary } from "../../stores/eventStore";
+import { useOfficeThemeStore } from "../../stores/officeThemeStore";
 import { AGENT_PROFILES, useAgentUiStore } from "../agents/agentStore";
 import { FLOOR_SIZE } from "../layout";
 import {
@@ -11,6 +12,7 @@ import {
   drawTokenTelemetryScreen,
 } from "../textures/liveScreenTextures";
 import {
+  getNightSkylineTexture,
   getRoleSignTexture,
   getSunsetSkylineTexture,
 } from "../textures/proceduralTextures";
@@ -24,7 +26,10 @@ const TOP_TRIM_COLOR = "#334155";
 export function BackWalls() {
   const halfW = FLOOR_SIZE.width / 2;
   const halfD = FLOOR_SIZE.depth / 2;
-  const skylineTexture = useMemo(() => getSunsetSkylineTexture(), []);
+  const lightingPreset = useOfficeThemeStore((s) => s.lightingPreset);
+  const sunsetSkylineTexture = useMemo(() => getSunsetSkylineTexture(), []);
+  const nightSkylineTexture = useMemo(() => getNightSkylineTexture(), []);
+  const skylineTexture = lightingPreset === "night" ? nightSkylineTexture : sunsetSkylineTexture;
   const directorDoorSign = useMemo(() => getRoleSignTexture("PHÒNG GIÁM ĐỐC", "#F59E0B"), []);
   const meetingDoorSign = useMemo(() => getRoleSignTexture("PHÒNG HỌP", "#4C8DF6"), []);
 

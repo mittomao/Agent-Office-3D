@@ -3,6 +3,7 @@ import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { useRef, type ComponentRef, type MutableRefObject } from "react";
+import { useOfficeThemeStore, type LightingPreset } from "../stores/officeThemeStore";
 import { RobotAgents } from "./agents/RobotAgents";
 import { BackWalls } from "./furniture/BackWalls";
 import { Bookshelf } from "./furniture/Bookshelf";
@@ -46,8 +47,20 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+const LIGHTING_CONFIG: Record<
+  LightingPreset,
+  { ambient: number; ambientColor: string; sun: number; sunColor: string; point: number }
+> = {
+  sunset: { ambient: 0.6, ambientColor: "#dce8f8", sun: 1.55, sunColor: "#ffd6a5", point: 34 },
+  night: { ambient: 0.36, ambientColor: "#93b4e8", sun: 0.75, sunColor: "#7ea8e8", point: 46 },
+  day: { ambient: 0.85, ambientColor: "#f1f5f9", sun: 1.75, sunColor: "#fff7ed", point: 22 },
+};
+
 function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
+  const lightingPreset = useOfficeThemeStore((s) => s.lightingPreset);
+  const showNeonRugs = useOfficeThemeStore((s) => s.showNeonRugs);
+  const lightCfg = LIGHTING_CONFIG[lightingPreset];
 
   const handleControlsChange = () => {
     const controls = controlsRef.current;
@@ -88,11 +101,11 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
       </Environment>
 
       {/* Exactly 4 realtime lights */}
-      <ambientLight intensity={0.6} color="#dce8f8" />
+      <ambientLight intensity={lightCfg.ambient} color={lightCfg.ambientColor} />
       <directionalLight
         position={[12, 14, -8]}
-        intensity={1.55}
-        color="#ffd6a5"
+        intensity={lightCfg.sun}
+        color={lightCfg.sunColor}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -106,14 +119,14 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
       />
       <pointLight
         position={[-5.4, 2.7, -4.8]}
-        intensity={36}
+        intensity={lightCfg.point}
         distance={11}
         decay={1.5}
         color="#ffbe73"
       />
       <pointLight
         position={[6.85, 2.1, 6.0]}
-        intensity={32}
+        intensity={lightCfg.point}
         distance={10}
         decay={1.5}
         color="#ffb86c"
@@ -148,7 +161,11 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
 
       {/* Rugs */}
       {RUGS.map((rug) => (
-        <Rug key={rug.id} {...rug} />
+        <Rug
+          key={rug.id}
+          {...rug}
+          borderColor={showNeonRugs ? rug.borderColor : undefined}
+        />
       ))}
 
       {/* Agent desks */}
