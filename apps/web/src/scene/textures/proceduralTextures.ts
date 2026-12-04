@@ -680,7 +680,7 @@ export function getAnalyticsScreenTexture(): THREE.CanvasTexture {
     }
 
     // Left panel: network / map nodes
-    const nodes = [
+    const nodes: readonly [number, number][] = [
       [74, 96],
       [148, 72],
       [212, 118],
@@ -691,17 +691,18 @@ export function getAnalyticsScreenTexture(): THREE.CanvasTexture {
     ctx.strokeStyle = "rgba(96, 165, 250, 0.55)";
     ctx.lineWidth = 2;
     for (let i = 0; i < nodes.length - 1; i += 1) {
-      const a = nodes[i]!;
-      const b = nodes[i + 1]!;
+      const a = nodes[i];
+      const b = nodes[i + 1];
+      if (!a || !b) continue;
       ctx.beginPath();
-      ctx.moveTo(a[0]!, a[1]!);
-      ctx.lineTo(b[0]!, b[1]!);
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
       ctx.stroke();
     }
     for (const [nx, ny] of nodes) {
       ctx.fillStyle = "#38BDF8";
       ctx.beginPath();
-      ctx.arc(nx!, ny!, 5, 0, Math.PI * 2);
+      ctx.arc(nx, ny, 5, 0, Math.PI * 2);
       ctx.fill();
     }
 

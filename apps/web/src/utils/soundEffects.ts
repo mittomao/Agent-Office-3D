@@ -6,9 +6,12 @@ function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   if (!useOfficeThemeStore.getState().soundEnabled) return null;
   if (!audioCtx) {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    audioCtx = new Ctor();
+    const AudioCtxCtor =
+      (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext })
+        .AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtxCtor) return null;
+    audioCtx = new AudioCtxCtor();
   }
   if (audioCtx.state === "suspended") {
     void audioCtx.resume();

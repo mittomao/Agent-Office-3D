@@ -39,7 +39,7 @@ export function ApprovalBanner() {
           return;
         }
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        setErrorMsg(data?.error ?? `Lỗi phản hồi (${res.status})`);
+        setErrorMsg(data?.error ?? `Lỗi phản hồi (${String(res.status)})`);
       }
     } catch {
       setErrorMsg("Không thể kết nối tới server.");
@@ -62,8 +62,8 @@ export function ApprovalBanner() {
         )}
         <span className="text-xs font-bold uppercase tracking-wider">
           {isTokenBudget
-            ? `Vượt hạn mức Token (${pendingApprovals.length})`
-            : `Cần phê duyệt (${pendingApprovals.length})`}
+            ? `Vượt hạn mức Token (${String(pendingApprovals.length)})`
+            : `Cần phê duyệt (${String(pendingApprovals.length)})`}
         </span>
       </div>
 

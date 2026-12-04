@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useEventStore } from "./eventStore";
 
 export interface AuthUser {
   id: string;
@@ -69,6 +70,7 @@ export const useAuthStore = create<AuthStoreState>((set) => ({
         return false;
       }
       writeStoredAuth({ user: data.user, token: data.token });
+      useEventStore.getState().clearEvents();
       set({ user: data.user, token: data.token, loading: false, error: null });
       return true;
     } catch {
@@ -90,6 +92,7 @@ export const useAuthStore = create<AuthStoreState>((set) => ({
         return false;
       }
       writeStoredAuth({ user: data.user, token: data.token });
+      useEventStore.getState().clearEvents();
       set({ user: data.user, token: data.token, loading: false, error: null });
       return true;
     } catch {
@@ -99,6 +102,7 @@ export const useAuthStore = create<AuthStoreState>((set) => ({
   },
   logout: () => {
     writeStoredAuth(null);
+    useEventStore.getState().clearEvents();
     set({ user: null, token: null, error: null });
   },
   clearError: () => {

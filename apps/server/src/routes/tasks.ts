@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
+import type { AgentRole } from "@agent-office/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import type { ModelResolver } from "../agents/modelResolver.js";
 import { ALL_AGENT_PROFILES } from "../agents/roles.js";
 import type { ServerConfig } from "../config.js";
 import type { OfficeStore } from "../db/eventStore.js";
 import type { TaskOrchestrator } from "../queue/taskQueue.js";
 import {
-  listSafeFiles,
+  listSafeFilesRecursive,
   readSafeFile,
+  resolveUserWorkspaceRoot,
   SandboxViolationError,
 } from "../tools/workspaceSandbox.js";
 
@@ -28,18 +31,57 @@ const RetryTaskBodySchema = z
   })
   .optional();
 
+const FollowUpBodySchema = z.object({
+  instruction: z.string().trim().min(1).max(2000),
+  extraTokens: z.number().int().min(1000).max(200_000).optional(),
+});
+
+const UpdateAgentModelBodySchema = z.object({
+  model: z.string().trim().min(1).nullable(),
+});
+
+const VALID_ROLES = new Set<AgentRole>(["director", "planner", "research", "coder", "reviewer"]);
+
 export function registerTaskRoutes(
   fastify: FastifyInstance,
   config: ServerConfig,
   store: OfficeStore,
   orchestrator: TaskOrchestrator,
+  modelResolver?: ModelResolver,
 ): void {
-  fastify.get("/agents", () => {
-    return { agents: ALL_AGENT_PROFILES };
+  fastify.get("/agents", async () => {
+    await modelResolver?.discover();
+    const agents = ALL_AGENT_PROFILES.map((profile) => ({
+      ...profile,
+      model: modelResolver?.getActiveModelForRole(profile.role) ?? config.geminiModel,
+      isAuto: !modelResolver?.getManualOverride(profile.role),
+    }));
+    const availableModels = modelResolver?.getAvailableModels() ?? [config.geminiModel];
+    return { agents, availableModels };
   });
 
-  fastify.get("/tasks", async () => {
-    const tasks = await store.listTasks();
+  fastify.patch("/agents/:id/model", async (request, reply) => {
+    const paramsParsed = TaskParamsSchema.safeParse(request.params);
+    if (!paramsParsed.success || !VALID_ROLES.has(paramsParsed.data.id as AgentRole)) {
+      return reply.code(400).send({ error: "Nhân sự không hợp lệ" });
+    }
+    const bodyParsed = UpdateAgentModelBodySchema.safeParse(request.body);
+    if (!bodyParsed.success) {
+      return reply.code(400).send({ error: "Tên model không hợp lệ" });
+    }
+    const role = paramsParsed.data.id as AgentRole;
+    modelResolver?.setManualOverride(role, bodyParsed.data.model);
+    await modelResolver?.discover();
+    return {
+      ok: true,
+      id: role,
+      model: modelResolver?.getActiveModelForRole(role) ?? config.geminiModel,
+      isAuto: bodyParsed.data.model === null,
+    };
+  });
+
+  fastify.get("/tasks", async (request) => {
+    const tasks = await store.listTasks(request.authUser?.id);
     return { tasks };
   });
 
@@ -52,6 +94,7 @@ export function registerTaskRoutes(
     const taskId = `task-${randomUUID().slice(0, 8)}`;
     const task = await store.createTask({
       id: taskId,
+      userId: request.authUser?.id ?? "user-demo",
       title: parsed.data.title,
       description: parsed.data.description,
       priority: parsed.data.priority,
@@ -75,6 +118,10 @@ export function registerTaskRoutes(
     if (!parsed.success) {
       return reply.code(400).send({ error: "ID tác vụ không hợp lệ" });
     }
+    const task = await store.getTask(parsed.data.id);
+    if (!task || (request.authUser && task.userId !== request.authUser.id)) {
+      return reply.code(404).send({ error: "Không tìm thấy tác vụ" });
+    }
     const events = await store.getTaskEvents(parsed.data.id);
     return { events };
   });
@@ -83,6 +130,10 @@ export function registerTaskRoutes(
     const parsed = TaskParamsSchema.safeParse(request.params);
     if (!parsed.success) {
       return reply.code(400).send({ error: "ID tác vụ không hợp lệ" });
+    }
+    const task = await store.getTask(parsed.data.id);
+    if (!task || (request.authUser && task.userId !== request.authUser.id)) {
+      return reply.code(404).send({ error: "Không tìm thấy tác vụ đang chạy" });
     }
     const cancelled = await orchestrator.cancelTask(parsed.data.id);
     if (!cancelled) {
@@ -103,7 +154,7 @@ export function registerTaskRoutes(
     }
 
     const task = await store.getTask(parsed.data.id);
-    if (!task) {
+    if (!task || (request.authUser && task.userId !== request.authUser.id)) {
       return reply.code(404).send({ error: "Không tìm thấy tác vụ" });
     }
     if (task.status !== "failed") {
@@ -134,6 +185,49 @@ export function registerTaskRoutes(
     return { ok: true, task: updated };
   });
 
+  fastify.post("/tasks/:id/followup", async (request, reply) => {
+    const parsed = TaskParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "ID tác vụ không hợp lệ" });
+    }
+
+    const bodyParsed = FollowUpBodySchema.safeParse(request.body);
+    if (!bodyParsed.success) {
+      return reply.code(400).send({ error: "Vui lòng nhập nội dung yêu cầu chỉnh sửa" });
+    }
+
+    const task = await store.getTask(parsed.data.id);
+    if (!task || (request.authUser && task.userId !== request.authUser.id)) {
+      return reply.code(404).send({ error: "Không tìm thấy tác vụ" });
+    }
+    if (task.status !== "done") {
+      return reply.code(400).send({ error: "Chỉ có thể yêu cầu chỉnh sửa tiếp trên tác vụ đã hoàn thành" });
+    }
+
+    const extraTokens = bodyParsed.data.extraTokens ?? 15_000;
+    const nextBudget = Math.max(task.tokenBudget, task.tokensUsed + extraTokens);
+    const updated = await store.updateTask(task.id, {
+      status: "todo",
+      assigneeId: "coder",
+      tokenBudget: nextBudget,
+    });
+
+    await store.appendEvent(task.id, {
+      type: "task.update",
+      taskId: task.id,
+      title: task.title,
+      status: "todo",
+      priority: task.priority,
+      assigneeId: "coder",
+      tokensUsed: task.tokensUsed,
+      tokenBudget: nextBudget,
+    });
+
+    orchestrator.setFollowUp(task.id, bodyParsed.data.instruction);
+    await orchestrator.enqueueTask(task.id);
+    return { ok: true, task: updated };
+  });
+
   fastify.delete("/tasks/:id", async (request, reply) => {
     const parsed = TaskParamsSchema.safeParse(request.params);
     if (!parsed.success) {
@@ -141,7 +235,7 @@ export function registerTaskRoutes(
     }
 
     const task = await store.getTask(parsed.data.id);
-    if (!task) {
+    if (!task || (request.authUser && task.userId !== request.authUser.id)) {
       return reply.code(404).send({ error: "Không tìm thấy tác vụ" });
     }
     if (task.status === "running") {
@@ -153,9 +247,23 @@ export function registerTaskRoutes(
     return { ok: true };
   });
 
-  fastify.get("/workspace/files", async () => {
+  fastify.delete("/tasks", async (request) => {
+    const allTasks = await store.listTasks(request.authUser?.id);
+    let deletedCount = 0;
+    for (const task of allTasks) {
+      if (task.status === "done" || task.status === "failed") {
+        orchestrator.clearTaskCheckpoint(task.id);
+        const deleted = await store.deleteTask(task.id);
+        if (deleted) deletedCount += 1;
+      }
+    }
+    return { ok: true, deletedCount };
+  });
+
+  fastify.get("/workspace/files", async (request) => {
     try {
-      const files = await listSafeFiles(config.workspaceRoot, ".");
+      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, request.authUser?.id);
+      const files = await listSafeFilesRecursive(userRoot, ".");
       return { files };
     } catch {
       return { files: [] };
@@ -168,7 +276,8 @@ export function registerTaskRoutes(
       return reply.code(400).send({ error: "Thiếu đường dẫn tệp" });
     }
     try {
-      const content = await readSafeFile(config.workspaceRoot, query.data.path);
+      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, request.authUser?.id);
+      const content = await readSafeFile(userRoot, query.data.path);
       return { path: query.data.path, content };
     } catch (error) {
       if (error instanceof SandboxViolationError) {

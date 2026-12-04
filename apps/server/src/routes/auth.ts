@@ -14,18 +14,18 @@ const LoginSchema = z.object({
 });
 
 export function registerAuthRoutes(fastify: FastifyInstance, authService: AuthService): void {
-  fastify.post("/auth/register", (request, reply) => {
+  fastify.post("/auth/register", async (request, reply) => {
     const parsed = RegisterSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Thông tin đăng ký không hợp lệ" });
     }
     try {
-      const result = authService.register(
+      const result = await authService.register(
         parsed.data.email,
         parsed.data.password,
         parsed.data.name,
       );
-      return reply.code(201).send(result);
+      return await reply.code(201).send(result);
     } catch (error) {
       return reply
         .code(409)
@@ -33,14 +33,14 @@ export function registerAuthRoutes(fastify: FastifyInstance, authService: AuthSe
     }
   });
 
-  fastify.post("/auth/login", (request, reply) => {
+  fastify.post("/auth/login", async (request, reply) => {
     const parsed = LoginSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Email hoặc mật khẩu không hợp lệ" });
     }
     try {
-      const result = authService.login(parsed.data.email, parsed.data.password);
-      return reply.code(200).send(result);
+      const result = await authService.login(parsed.data.email, parsed.data.password);
+      return await reply.code(200).send(result);
     } catch (error) {
       return reply
         .code(401)

@@ -40,7 +40,7 @@ export function OfficeCustomizer() {
   const toggleSound = useOfficeThemeStore((s) => s.toggleSound);
 
   return (
-    <div className="fixed left-[17.5rem] top-3 z-20 flex items-start gap-2">
+    <div className="absolute left-4 top-3 z-20 flex items-start gap-2">
       <button
         type="button"
         onClick={() => {

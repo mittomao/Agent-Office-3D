@@ -1,4 +1,9 @@
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { eq } from "drizzle-orm";
+import type { AppDatabase } from "../db/client.js";
+import { usersTable } from "../db/schema.js";
+
+export const DEMO_USER_ID = "user-demo";
 
 export interface PublicUser {
   id: string;
@@ -24,18 +29,58 @@ function hashPassword(password: string, salt: string): string {
 
 export class AuthService {
   private readonly secret: string;
+  private readonly db?: AppDatabase;
+  private readonly seedDemoUser: boolean;
   private readonly usersByEmail = new Map<string, StoredUser>();
 
-  constructor(secret: string, seedDemoUser = true) {
+  constructor(secret: string, seedDemoUser = true, db?: AppDatabase) {
     this.secret = secret;
+    this.seedDemoUser = seedDemoUser;
+    this.db = db;
     if (seedDemoUser) {
-      this.register("demo@agentoffice.vn", "123456", "Demo User");
+      const salt = "demo-static-salt-agent-office";
+      this.usersByEmail.set("demo@agentoffice.vn", {
+        id: DEMO_USER_ID,
+        email: "demo@agentoffice.vn",
+        name: "Demo User",
+        salt,
+        passwordHash: hashPassword("123456", salt),
+      });
     }
   }
 
-  register(email: string, password: string, name: string): { user: PublicUser; token: string } {
+  async init(): Promise<void> {
+    if (!this.db || !this.seedDemoUser) return;
+    const demo = this.usersByEmail.get("demo@agentoffice.vn");
+    if (!demo) return;
+    await this.db
+      .insert(usersTable)
+      .values({
+        id: demo.id,
+        email: demo.email,
+        name: demo.name,
+        salt: demo.salt,
+        passwordHash: demo.passwordHash,
+      })
+      .onConflictDoNothing();
+  }
+
+  async register(
+    email: string,
+    password: string,
+    name: string,
+  ): Promise<{ user: PublicUser; token: string }> {
     const normalized = email.trim().toLowerCase();
-    if (this.usersByEmail.has(normalized)) {
+    if (this.db) {
+      const existing = await this.db
+        .select({ id: usersTable.id })
+        .from(usersTable)
+        .where(eq(usersTable.email, normalized))
+        .limit(1);
+      if (existing.length > 0) {
+        throw new Error("Email đã được đăng ký");
+      }
+    } else if (this.usersByEmail.has(normalized)) {
       throw new Error("Email đã được đăng ký");
     }
 
@@ -47,15 +92,42 @@ export class AuthService {
       salt,
       passwordHash: hashPassword(password, salt),
     };
+
+    if (this.db) {
+      await this.db.insert(usersTable).values({
+        id: stored.id,
+        email: stored.email,
+        name: stored.name,
+        salt: stored.salt,
+        passwordHash: stored.passwordHash,
+      });
+    }
     this.usersByEmail.set(normalized, stored);
 
     const user: PublicUser = { id: stored.id, email: stored.email, name: stored.name };
     return { user, token: this.signToken(user) };
   }
 
-  login(email: string, password: string): { user: PublicUser; token: string } {
+  async login(email: string, password: string): Promise<{ user: PublicUser; token: string }> {
     const normalized = email.trim().toLowerCase();
-    const stored = this.usersByEmail.get(normalized);
+    let stored = this.usersByEmail.get(normalized);
+    if (!stored && this.db) {
+      const [row] = await this.db
+        .select()
+        .from(usersTable)
+        .where(eq(usersTable.email, normalized))
+        .limit(1);
+      if (row) {
+        stored = {
+          id: row.id,
+          email: row.email,
+          name: row.name,
+          salt: row.salt,
+          passwordHash: row.passwordHash,
+        };
+        this.usersByEmail.set(normalized, stored);
+      }
+    }
     if (!stored) {
       throw new Error("Email hoặc mật khẩu không đúng");
     }

@@ -119,7 +119,7 @@ export function drawMeetingTodoScreen(
   ctx.fillRect(4, 4, 504, 36);
   ctx.fillStyle = "#F59E0B";
   ctx.font = '800 15px "Space Grotesk", Arial, sans-serif';
-  ctx.fillText(`CÔNG VIỆC CẦN LÀM (${todos.length})`, 18, 27);
+  ctx.fillText(`CÔNG VIỆC CẦN LÀM (${String(todos.length)})`, 18, 27);
 
   if (todos.length === 0) {
     ctx.fillStyle = "#64748B";

@@ -1,4 +1,4 @@
-import { Coins, Cpu, RefreshCw, TrendingUp } from "lucide-react";
+import { Coins, Cpu, RefreshCw, Trash2, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
@@ -12,11 +12,27 @@ interface CostTaskItem {
   tokenBudget: number;
   tokensUsed: number;
   costUsd?: number;
+  createdAt?: string;
 }
 
-export function CostDashboard() {
+type TimeRange = "today" | "7d" | "all";
+
+const TIME_RANGES: readonly { value: TimeRange; label: string }[] = [
+  { value: "today", label: "Hôm nay" },
+  { value: "7d", label: "7 ngày" },
+  { value: "all", label: "Tất cả" },
+];
+
+interface CostDashboardProps {
+  onInspectTask?: (taskId: string) => void;
+}
+
+export function CostDashboard({ onInspectTask }: CostDashboardProps) {
   const [tasks, setTasks] = useState<CostTaskItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [timeRange, setTimeRange] = useState<TimeRange>("all");
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const liveTasks = useEventStore((s) => s.tasks);
 
   const loadTasks = useCallback(async () => {
@@ -49,13 +65,58 @@ export function CostDashboard() {
     };
   }, [loadTasks, liveTasks]);
 
-  const totalTokens = tasks.reduce((sum, t) => sum + t.tokensUsed, 0);
-  const totalBudget = tasks.reduce((sum, t) => sum + t.tokenBudget, 0);
-  const totalCostUsd = tasks.reduce(
+  const handleCleanupOldTasks = async () => {
+    setCleaning(true);
+    try {
+      const res = await apiFetch("/tasks", { method: "DELETE" });
+      if (res.ok) {
+        setConfirmCleanup(false);
+        await loadTasks();
+      }
+    } finally {
+      setCleaning(false);
+    }
+  };
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const sevenDaysAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+  const filteredTasks = tasks.filter((t) => {
+    if (timeRange === "all" || !t.createdAt) return true;
+    const ts = Date.parse(t.createdAt);
+    if (Number.isNaN(ts)) return true;
+    return timeRange === "today" ? ts >= startOfToday : ts >= sevenDaysAgo;
+  });
+
+  const cleanableCount = tasks.filter((t) => t.status === "done" || t.status === "failed").length;
+  const totalTokens = filteredTasks.reduce((sum, t) => sum + t.tokensUsed, 0);
+  const totalBudget = filteredTasks.reduce((sum, t) => sum + t.tokenBudget, 0);
+  const totalCostUsd = filteredTasks.reduce(
     (sum, t) => sum + (t.costUsd ?? (t.tokensUsed / 1_000_000) * 0.6),
     0,
   );
   const budgetPct = totalBudget > 0 ? Math.min(100, (totalTokens / totalBudget) * 100) : 0;
+
+  // Per-agent breakdown sorted by token usage
+  const agentBreakdown = AGENT_PROFILES.map((agent) => {
+    const agentTasks = filteredTasks.filter((t) => t.assigneeId === agent.id);
+    const tokens = agentTasks.reduce((sum, t) => sum + t.tokensUsed, 0);
+    const cost = agentTasks.reduce(
+      (sum, t) => sum + (t.costUsd ?? (t.tokensUsed / 1_000_000) * 0.6),
+      0,
+    );
+    const sharePct = totalTokens > 0 ? Math.min(100, (tokens / totalTokens) * 100) : 0;
+    return {
+      id: agent.id,
+      name: agent.name,
+      color: agent.color,
+      taskCount: agentTasks.length,
+      tokens,
+      cost,
+      sharePct,
+    };
+  }).sort((a, b) => b.tokens - a.tokens || b.taskCount - a.taskCount);
 
   return (
     <section className="flex h-full flex-col overflow-y-auto bg-[#0F141B] p-6 text-slate-100">
@@ -66,16 +127,77 @@ export function CostDashboard() {
             Theo dõi mức tiêu thụ token và chi phí ước tính theo từng tác vụ AI Agent.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            void loadTasks();
-          }}
-          className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#1A212C] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#4C8DF6]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Làm mới</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-xl border border-slate-800 bg-[#1A212C] p-0.5 text-xs">
+            {TIME_RANGES.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  setTimeRange(item.value);
+                }}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  timeRange === item.value
+                    ? "bg-[#4C8DF6] text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {cleanableCount > 0 &&
+            (confirmCleanup ? (
+              <div className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-2.5 py-1.5 text-xs">
+                <span className="text-[11px] text-rose-200">
+                  Xóa {cleanableCount} task cũ?
+                </span>
+                <button
+                  type="button"
+                  disabled={cleaning}
+                  onClick={() => {
+                    void handleCleanupOldTasks();
+                  }}
+                  className="rounded-lg bg-rose-500 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                >
+                  {cleaning ? "Đang xóa..." : "Xác nhận"}
+                </button>
+                <button
+                  type="button"
+                  disabled={cleaning}
+                  onClick={() => {
+                    setConfirmCleanup(false);
+                  }}
+                  className="rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-0.5 text-[11px] text-slate-300 hover:text-white"
+                >
+                  Hủy
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmCleanup(true);
+                }}
+                className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-950/60"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Dọn dẹp tác vụ cũ ({cleanableCount})</span>
+              </button>
+            ))}
+
+          <button
+            type="button"
+            onClick={() => {
+              void loadTasks();
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#1A212C] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#4C8DF6]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
+        </div>
       </div>
 
       {/* Summary cards */}
@@ -102,7 +224,7 @@ export function CostDashboard() {
             ${totalCostUsd.toFixed(4)}
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            Tính trên {tasks.length} tác vụ đã ghi nhận
+            Tính trên {filteredTasks.length} tác vụ đã ghi nhận
           </div>
         </div>
 
@@ -117,40 +239,117 @@ export function CostDashboard() {
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#0F141B]">
             <div
               className="h-full rounded-full bg-[#5BD68A] transition-all"
-              style={{ width: `${budgetPct}%` }}
+              style={{ width: `${String(budgetPct)}%` }}
             />
           </div>
         </div>
       </div>
 
+      {/* Per-agent breakdown */}
+      {filteredTasks.length > 0 && (
+        <div className="mb-6 rounded-2xl border border-slate-800 bg-[#1A212C] p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-bold">Phân bổ theo nhân sự AI</h3>
+            <span className="text-[11px] text-slate-400">Theo nhân sự phụ trách hiện tại</span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {agentBreakdown.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="font-semibold text-slate-100">{item.name}</span>
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                      {item.taskCount} task
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 font-mono text-[11px]">
+                    <span className="text-slate-300">{item.tokens.toLocaleString("en-US")}</span>
+                    <span className="text-[#F59E0B]">${item.cost.toFixed(4)}</span>
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${String(item.sharePct)}%`,
+                        backgroundColor: item.color,
+                      }}
+                    />
+                  </div>
+                  <span className="w-10 text-right font-mono text-[10px] text-slate-400">
+                    {item.sharePct.toFixed(0)}%
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Per-task breakdown */}
       <div className="rounded-2xl border border-slate-800 bg-[#1A212C] p-4">
-        <h3 className="mb-3 text-sm font-bold">Chi tiết theo tác vụ</h3>
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-bold">Chi tiết theo tác vụ</h3>
+          {onInspectTask && filteredTasks.length > 0 && (
+            <span className="text-[11px] text-slate-400">Nhấn vào tác vụ để xem chi tiết</span>
+          )}
+        </div>
         {loading ? (
           <div className="py-8 text-center text-xs text-slate-400">Đang tải dữ liệu...</div>
-        ) : tasks.length === 0 ? (
+        ) : filteredTasks.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-400">
-            Chưa có tác vụ nào được ghi nhận.
+            Chưa có tác vụ nào trong khoảng thời gian này.
           </div>
         ) : (
           <div className="space-y-2.5">
-            {tasks.map((task) => {
+            {filteredTasks.map((task) => {
               const pct = task.tokenBudget > 0 ? Math.min(100, (task.tokensUsed / task.tokenBudget) * 100) : 0;
-              const agentName =
-                AGENT_PROFILES.find((a) => a.id === task.assigneeId)?.name ??
-                task.assigneeId ??
-                "Chưa giao";
+              const agentProfile = AGENT_PROFILES.find((a) => a.id === task.assigneeId);
+              const agentName = agentProfile?.name ?? task.assigneeId ?? "Chưa giao";
               const cost = task.costUsd ?? (task.tokensUsed / 1_000_000) * 0.6;
 
               return (
                 <div
                   key={task.id}
-                  className="rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs"
+                  role={onInspectTask ? "button" : undefined}
+                  tabIndex={onInspectTask ? 0 : undefined}
+                  onClick={() => {
+                    onInspectTask?.(task.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (onInspectTask && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      onInspectTask(task.id);
+                    }
+                  }}
+                  className={`rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs transition ${
+                    onInspectTask
+                      ? "cursor-pointer hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+                      : ""
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-slate-100">{task.title}</span>
                     <div className="flex items-center gap-3 font-mono text-[11px]">
-                      <span className="text-slate-400">{agentName}</span>
+                      <span className="inline-flex items-center gap-1.5 text-slate-400">
+                        {agentProfile && (
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: agentProfile.color }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>{agentName}</span>
+                      </span>
                       <span className="text-[#4C8DF6]">
                         {task.tokensUsed.toLocaleString("en-US")}/{task.tokenBudget.toLocaleString("en-US")}
                       </span>
@@ -160,7 +359,7 @@ export function CostDashboard() {
                   <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                     <div
                       className="h-full rounded-full bg-[#4C8DF6]"
-                      style={{ width: `${pct}%` }}
+                      style={{ width: `${String(pct)}%` }}
                     />
                   </div>
                 </div>

@@ -195,3 +195,45 @@ export async function searchSafeText(
   await walk(startDir);
   return matches;
 }
+
+export function resolveUserWorkspaceRoot(baseWorkspaceRoot: string, userId?: string): string {
+  const safeBase = ensureWorkspaceRoot(baseWorkspaceRoot);
+  if (!userId || userId === "user-demo") {
+    return safeBase;
+  }
+  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!safeUserId) {
+    return safeBase;
+  }
+  const userDir = resolveSafePath(safeBase, path.join("users", safeUserId));
+  return ensureWorkspaceRoot(userDir);
+}
+
+export async function listSafeFilesRecursive(
+  workspaceRoot: string,
+  relativeDir = ".",
+  maxFiles = 200,
+): Promise<string[]> {
+  const safeRoot = ensureWorkspaceRoot(workspaceRoot);
+  const startDir = resolveSafePath(safeRoot, relativeDir);
+  const results: string[] = [];
+
+  const walk = async (dirPath: string): Promise<void> => {
+    if (results.length >= maxFiles) return;
+    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    for (const entry of entries) {
+      if (results.length >= maxFiles) break;
+      if (SKIP_SEARCH_DIRS.has(entry.name) || entry.name === ".gitkeep") continue;
+      if (dirPath === safeRoot && entry.isDirectory() && entry.name === "users") continue;
+      const fullPath = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath);
+      } else if (entry.isFile()) {
+        results.push(path.relative(safeRoot, fullPath).split(path.sep).join("/"));
+      }
+    }
+  };
+
+  await walk(startDir);
+  return results.sort();
+}

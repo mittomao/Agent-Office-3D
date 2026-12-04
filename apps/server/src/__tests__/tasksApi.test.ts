@@ -97,6 +97,20 @@ describe("tasks & agents REST API (mock mode)", () => {
     // Wait briefly for mock pipeline to finish ("done")
     await new Promise((resolve) => setTimeout(resolve, 30));
 
+    const followUpRes = await app.fastify.inject({
+      method: "POST",
+      url: `/tasks/${task.id}/followup`,
+      headers,
+      payload: { instruction: "Đổi màu nút sang xanh lá" },
+    });
+    expect(followUpRes.statusCode).toBe(200);
+    const followUpBody = followUpRes.json<{ ok: boolean; task: { assigneeId: string } }>();
+    expect(followUpBody.ok).toBe(true);
+    expect(followUpBody.task.assigneeId).toBe("coder");
+
+    // Wait briefly for mock follow-up pipeline to finish ("done")
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
     const notFailedRes = await app.fastify.inject({
       method: "POST",
       url: `/tasks/${task.id}/retry`,
@@ -144,6 +158,47 @@ describe("tasks & agents REST API (mock mode)", () => {
       headers,
     });
     expect(deleteMissingRes.statusCode).toBe(404);
+
+    await app.closeAll();
+  });
+
+  it("isolates tasks by userId so another account cannot see or delete them", async () => {
+    const config = loadConfig({ MOCK: "1" });
+    const app = await buildServer(config);
+    const userAHeaders = await getAuthHeaders(app);
+
+    const createRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks",
+      headers: userAHeaders,
+      payload: { title: "Task riêng của User A" },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const { task } = createRes.json<{ task: { id: string } }>();
+
+    const userBReg = await app.fastify.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: "userb@office.local", password: "password123", name: "User B" },
+    });
+    const userBHeaders = {
+      authorization: `Bearer ${userBReg.json<{ token: string }>().token}`,
+    };
+
+    const userBList = await app.fastify.inject({
+      method: "GET",
+      url: "/tasks",
+      headers: userBHeaders,
+    });
+    expect(userBList.statusCode).toBe(200);
+    expect(userBList.json<{ tasks: unknown[] }>().tasks).toHaveLength(0);
+
+    const userBDelete = await app.fastify.inject({
+      method: "DELETE",
+      url: `/tasks/${task.id}`,
+      headers: userBHeaders,
+    });
+    expect(userBDelete.statusCode).toBe(404);
 
     await app.closeAll();
   });

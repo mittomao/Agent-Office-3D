@@ -1,6 +1,7 @@
-import { AlertTriangle, Ban, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Ban, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
 import { RetryTaskModal, type RetryableTask } from "./RetryTaskModal";
 import { TaskDetailModal, type TaskDetailItem } from "./TaskDetailModal";
@@ -20,11 +21,37 @@ const COLUMNS: readonly {
   status: ApiTask["status"];
   label: string;
   badgeClass: string;
+  accentClass: string;
+  emptyHint: string;
 }[] = [
-  { status: "todo", label: "Cần làm", badgeClass: "bg-slate-700/60 text-slate-200" },
-  { status: "running", label: "Đang chạy", badgeClass: "bg-[#4C8DF6]/20 text-[#4C8DF6]" },
-  { status: "done", label: "Hoàn thành", badgeClass: "bg-[#5BD68A]/20 text-[#5BD68A]" },
-  { status: "failed", label: "Thất bại", badgeClass: "bg-rose-500/20 text-rose-300" },
+  {
+    status: "todo",
+    label: "Cần làm",
+    badgeClass: "bg-slate-700/60 text-slate-200",
+    accentClass: "bg-slate-500/70",
+    emptyHint: "Chưa có tác vụ chờ",
+  },
+  {
+    status: "running",
+    label: "Đang chạy",
+    badgeClass: "bg-[#4C8DF6]/20 text-[#4C8DF6]",
+    accentClass: "bg-[#4C8DF6]",
+    emptyHint: "Không có tác vụ đang chạy",
+  },
+  {
+    status: "done",
+    label: "Hoàn thành",
+    badgeClass: "bg-[#5BD68A]/20 text-[#5BD68A]",
+    accentClass: "bg-[#5BD68A]",
+    emptyHint: "Chưa có tác vụ hoàn thành",
+  },
+  {
+    status: "failed",
+    label: "Thất bại",
+    badgeClass: "bg-rose-500/20 text-rose-300",
+    accentClass: "bg-rose-500",
+    emptyHint: "Không có tác vụ lỗi",
+  },
 ];
 
 interface TaskBoardProps {
@@ -40,6 +67,9 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState<"all" | "important">("all");
+  const [agentFilter, setAgentFilter] = useState<string>("all");
   const liveTasks = useEventStore((s) => s.tasks);
 
   const loadTasks = useCallback(async () => {
@@ -114,9 +144,35 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
     }
   };
 
+  const handleFollowUp = async (taskId: string, instruction: string) => {
+    const res = await apiFetch(`/tasks/${taskId}/followup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction }),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(data?.error ?? "Không thể gửi yêu cầu chỉnh sửa tiếp");
+    }
+    await loadTasks();
+  };
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const hasActiveFilters =
+    normalizedQuery.length > 0 || priorityFilter !== "all" || agentFilter !== "all";
+  const filteredTasks = tasks.filter((task) => {
+    if (priorityFilter === "important" && task.priority !== "important") return false;
+    if (agentFilter !== "all" && task.assigneeId !== agentFilter) return false;
+    if (normalizedQuery) {
+      const hay = `${task.title} ${task.description}`.toLowerCase();
+      if (!hay.includes(normalizedQuery)) return false;
+    }
+    return true;
+  });
+
   return (
     <section className="flex h-full flex-col overflow-hidden bg-[#0F141B] p-6 text-slate-100">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">Bảng công việc</h2>
           <p className="text-xs text-slate-400">
@@ -144,6 +200,91 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
             <span>Giao việc mới</span>
           </button>
         </div>
+      </div>
+
+      {/* Search & filter bar */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[200px] flex-1">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+            }}
+            placeholder="Tìm kiếm tác vụ theo tiêu đề hoặc mô tả..."
+            aria-label="Tìm kiếm tác vụ"
+            className="w-full rounded-xl border border-slate-800 bg-[#1A212C] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-[#4C8DF6] focus:outline-none"
+          />
+        </div>
+
+        <div className="flex items-center rounded-xl border border-slate-800 bg-[#1A212C] p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setPriorityFilter("all");
+            }}
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              priorityFilter === "all"
+                ? "bg-[#4C8DF6] text-slate-950"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            Tất cả
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPriorityFilter("important");
+            }}
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              priorityFilter === "important"
+                ? "bg-[#F59E0B] text-slate-950"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            Quan trọng
+          </button>
+        </div>
+
+        <select
+          value={agentFilter}
+          onChange={(e) => {
+            setAgentFilter(e.target.value);
+          }}
+          aria-label="Lọc theo nhân sự phụ trách"
+          className="rounded-xl border border-slate-800 bg-[#1A212C] px-3 py-1.5 text-xs text-slate-200 focus:border-[#4C8DF6] focus:outline-none"
+        >
+          <option value="all">Tất cả nhân sự</option>
+          {AGENT_PROFILES.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.name}
+            </option>
+          ))}
+        </select>
+
+        {hasActiveFilters && (
+          <>
+            <span className="font-mono text-[11px] text-slate-400">
+              Hiển thị {filteredTasks.length}/{tasks.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setPriorityFilter("all");
+                setAgentFilter("all");
+              }}
+              className="flex items-center gap-1 rounded-xl border border-slate-700 bg-[#1A212C] px-2.5 py-1.5 text-[11px] text-slate-300 hover:border-rose-500/50 hover:text-rose-300"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+              <span>Xóa lọc</span>
+            </button>
+          </>
+        )}
       </div>
 
       {connectionStatus === "disconnected" && (
@@ -185,57 +326,111 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
           </p>
         </div>
       ) : (
-        <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-4">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-4 md:overflow-hidden">
           {COLUMNS.map((col) => {
-            const colTasks = tasks.filter((t) => t.status === col.status);
+            const colTasks = filteredTasks.filter((t) => t.status === col.status);
             return (
               <div
                 key={col.status}
-                className="flex flex-col rounded-2xl border border-slate-800 bg-[#1A212C] p-3.5"
+                className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#1A212C]"
               >
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200">{col.label}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] ${col.badgeClass}`}>
-                    {colTasks.length}
-                  </span>
-                </div>
+                <div className={`h-1 w-full shrink-0 ${col.accentClass}`} aria-hidden="true" />
+                <div className="flex min-h-0 flex-1 flex-col p-3.5">
+                  <div className="mb-3 flex shrink-0 items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-200">{col.label}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] ${col.badgeClass}`}>
+                      {colTasks.length}
+                    </span>
+                  </div>
 
-                <div className="space-y-2.5 overflow-y-auto">
-                  {colTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => {
-                        setSelectedTask(task);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setSelectedTask(task);
-                        }
-                      }}
-                      className="cursor-pointer rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs transition hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-semibold text-slate-100">{task.title}</div>
-                        {task.priority === "important" && (
-                          <span className="shrink-0 rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#F59E0B]">
-                            Quan trọng
-                          </span>
-                        )}
+                  <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+                    {colTasks.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-800/90 bg-[#0F141B]/40 px-3 py-6 text-center text-[11px] text-slate-500">
+                        {col.emptyHint}
                       </div>
-                      {task.description && (
-                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">
-                          {task.description}
-                        </p>
-                      )}
-                      <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
-                        <span>{task.assigneeId ?? "Chờ phân công"}</span>
-                        <span className="font-mono">
-                          {task.tokensUsed}/{task.tokenBudget}
-                        </span>
-                      </div>
+                    ) : (
+                      colTasks.map((task) => {
+                        const agentProfile = AGENT_PROFILES.find((a) => a.id === task.assigneeId);
+                        const tokenPct =
+                          task.tokenBudget > 0
+                            ? Math.min(100, Math.round((task.tokensUsed / task.tokenBudget) * 100))
+                            : 0;
+                        const barColor =
+                          tokenPct >= 90
+                            ? "bg-rose-500"
+                            : tokenPct >= 75
+                              ? "bg-[#F59E0B]"
+                              : "bg-[#4C8DF6]";
+
+                        return (
+                          <div
+                            key={task.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              setSelectedTask(task);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setSelectedTask(task);
+                              }
+                            }}
+                            className={`cursor-pointer rounded-xl border bg-[#0F141B] p-3 text-xs transition hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+                              task.status === "running"
+                                ? "border-[#4C8DF6]/45 shadow-sm shadow-[#4C8DF6]/10"
+                                : "border-slate-800"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-1.5 font-semibold text-slate-100">
+                                {task.status === "running" && (
+                                  <span
+                                    className="mt-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#4C8DF6]"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span>{task.title}</span>
+                              </div>
+                              {task.priority === "important" && (
+                                <span className="shrink-0 rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#F59E0B]">
+                                  Quan trọng
+                                </span>
+                              )}
+                            </div>
+                            {task.description && (
+                              <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">
+                                {task.description}
+                              </p>
+                            )}
+                            <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
+                              <span className="flex items-center gap-1.5">
+                                {agentProfile ? (
+                                  <>
+                                    <span
+                                      className="h-2 w-2 shrink-0 rounded-full"
+                                      style={{ backgroundColor: agentProfile.color }}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="font-medium text-slate-300">
+                                      {agentProfile.name}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span>{task.assigneeId ?? "Chờ phân công"}</span>
+                                )}
+                              </span>
+                              <span className="font-mono text-[10px]">
+                                {task.tokensUsed.toLocaleString("en-US")}/
+                                {task.tokenBudget.toLocaleString("en-US")}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                                style={{ width: `${String(tokenPct)}%` }}
+                              />
+                            </div>
                       {task.status === "running" && (
                         <button
                           type="button"
@@ -292,8 +487,11 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
                           </button>
                         </div>
                       )}
-                    </div>
-                  ))}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -311,6 +509,7 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
           if (selectedTask) setRetryModalTask(selectedTask);
         }}
         onDelete={handleDelete}
+        onFollowUp={handleFollowUp}
       />
 
       <RetryTaskModal

@@ -4,6 +4,8 @@ import {
   FlaskConical,
   Kanban,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   ScrollText,
   Sparkles,
@@ -21,14 +23,15 @@ const STATUS_BADGE: Record<ConnectionStatus, { text: string; dot: string }> = {
   error: { text: "Lỗi kết nối", dot: "bg-rose-500" },
 };
 
-const AGENT_STATE_VI: Record<RobotFsmState, string> = {
-  idle: "Nghỉ",
-  walking: "Đang đi",
-  sitting: "Ngồi",
-  working: "Làm việc",
-  talking: "Đang nói",
-  thinking: "Suy nghĩ",
-};
+const AGENT_STATE_VI: Record<RobotFsmState, { label: string; textClass: string; active: boolean }> =
+  {
+    idle: { label: "Nghỉ", textClass: "text-slate-400", active: false },
+    sitting: { label: "Ngồi", textClass: "text-slate-400", active: false },
+    walking: { label: "Đang đi", textClass: "text-amber-300", active: true },
+    working: { label: "Làm việc", textClass: "text-[#4C8DF6]", active: true },
+    talking: { label: "Đang nói", textClass: "text-[#5BD68A]", active: true },
+    thinking: { label: "Suy nghĩ", textClass: "text-violet-300", active: true },
+  };
 
 interface SidebarProps {
   activeTab: ActiveTab;
@@ -40,6 +43,8 @@ interface SidebarProps {
   eventCount: number;
   user: AuthUser;
   onLogout: () => void;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
 }
 
 export function Sidebar({
@@ -52,53 +57,100 @@ export function Sidebar({
   eventCount,
   user,
   onLogout,
+  collapsed,
+  onToggleCollapse,
 }: SidebarProps) {
   const snapshots = useAgentUiStore((s) => s.snapshots);
   const serverMode = useEventStore((s) => s.serverMode);
+  const liveTasks = useEventStore((s) => s.tasks);
+  const apiTasks = useEventStore((s) => s.apiTasks);
   const badge = STATUS_BADGE[status];
+
+  const mergedStatus = new Map<string, string>();
+  for (const t of apiTasks) mergedStatus.set(t.id, t.status);
+  for (const [id, t] of Object.entries(liveTasks)) mergedStatus.set(id, t.status);
+  const runningTaskCount = Array.from(mergedStatus.values()).filter((s) => s === "running").length;
 
   return (
     <aside
       aria-label="Thanh điều hướng chính"
-      className="flex h-full w-64 shrink-0 flex-col border-r border-slate-800 bg-[#1A212C] text-slate-100"
+      className={`flex h-full shrink-0 flex-col border-r border-slate-800/90 bg-[#1A212C] text-slate-100 transition-[width] duration-200 ${
+        collapsed ? "w-[68px]" : "w-64"
+      }`}
     >
-      {/* Brand + connection */}
-      <div className="border-b border-slate-800 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-base font-bold tracking-tight">
-            Agent <span className="text-[#4C8DF6]">Office</span> 3D
-          </span>
-          <div className="flex items-center gap-1.5 rounded-full border border-slate-700 bg-[#0F141B] px-2 py-0.5 text-[11px]">
-            <span className={`h-2 w-2 rounded-full ${badge.dot}`} />
-            <span>{badge.text}</span>
-          </div>
+      {/* Brand + collapse toggle + New Task */}
+      <div className={`border-b border-slate-800 ${collapsed ? "p-2.5" : "p-4"}`}>
+        <div className={`flex items-center ${collapsed ? "justify-center" : "justify-between gap-2"}`}>
+          {!collapsed && (
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-base font-bold tracking-tight">
+                Agent <span className="text-[#4C8DF6]">Office</span> 3D
+              </span>
+              <span
+                title={badge.text}
+                className={`h-2 w-2 shrink-0 rounded-full ${badge.dot}`}
+                aria-label={badge.text}
+              />
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={collapsed ? "Mở rộng thanh bên (B)" : "Thu gọn thanh bên (B)"}
+            aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+            className="rounded-lg border border-slate-700/80 bg-[#0F141B] p-1.5 text-slate-400 transition hover:border-[#4C8DF6] hover:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
         <button
           type="button"
           onClick={onOpenNewTask}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#4C8DF6] px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-[#6aa1fa] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+          title="Giao việc mới (⌘K / Ctrl+K)"
+          aria-label="Giao việc mới"
+          className={`mt-3 flex w-full items-center rounded-xl bg-[#4C8DF6] font-semibold text-slate-950 shadow-sm shadow-[#4C8DF6]/20 transition hover:bg-[#6aa1fa] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            collapsed ? "justify-center p-2" : "justify-between px-3 py-2 text-xs"
+          }`}
         >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Giao việc mới</span>
+          <span className="flex items-center gap-1.5">
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {!collapsed && <span>Giao việc mới</span>}
+          </span>
+          {!collapsed && (
+            <kbd className="rounded bg-slate-950/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-950/80">
+              ⌘K
+            </kbd>
+          )}
         </button>
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Chế độ xem" className="space-y-1 border-b border-slate-800 p-3">
+      <nav
+        aria-label="Chế độ xem"
+        className={`space-y-1 border-b border-slate-800 ${collapsed ? "p-2" : "p-3"}`}
+      >
         <button
           type="button"
           onClick={() => {
             onSelectTab("office");
           }}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+          title="Văn phòng 3D (Phím 1)"
+          className={`flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            collapsed ? "justify-center p-2.5" : "gap-2.5 px-3 py-2"
+          } ${
             activeTab === "office"
               ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
               : "text-slate-300 hover:bg-[#0F141B]"
           }`}
         >
-          <Box className="h-4 w-4" aria-hidden="true" />
-          <span>Văn phòng 3D</span>
+          <Box className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!collapsed && <span>Văn phòng 3D</span>}
         </button>
 
         <button
@@ -106,14 +158,31 @@ export function Sidebar({
           onClick={() => {
             onSelectTab("tasks");
           }}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+          title={`Bảng công việc (Phím 2)${runningTaskCount > 0 ? ` — ${String(runningTaskCount)} đang chạy` : ""}`}
+          className={`relative flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            collapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
+          } ${
             activeTab === "tasks"
               ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
               : "text-slate-300 hover:bg-[#0F141B]"
           }`}
         >
-          <Kanban className="h-4 w-4" aria-hidden="true" />
-          <span>Bảng công việc</span>
+          <span className="flex items-center gap-2.5">
+            <Kanban className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {!collapsed && <span>Bảng công việc</span>}
+          </span>
+          {runningTaskCount > 0 &&
+            (collapsed ? (
+              <span
+                className="absolute right-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-[#4C8DF6]"
+                aria-hidden="true"
+              />
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#4C8DF6]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#4C8DF6]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4C8DF6]" />
+                {runningTaskCount}
+              </span>
+            ))}
         </button>
 
         <button
@@ -121,14 +190,17 @@ export function Sidebar({
           onClick={() => {
             onSelectTab("costs");
           }}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+          title="Chi phí (Phím 3)"
+          className={`flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            collapsed ? "justify-center p-2.5" : "gap-2.5 px-3 py-2"
+          } ${
             activeTab === "costs"
               ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
               : "text-slate-300 hover:bg-[#0F141B]"
           }`}
         >
-          <BarChart3 className="h-4 w-4" aria-hidden="true" />
-          <span>Chi phí</span>
+          <BarChart3 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!collapsed && <span>Chi phí</span>}
         </button>
 
         <button
@@ -136,31 +208,38 @@ export function Sidebar({
           onClick={() => {
             onSelectTab("logs");
           }}
-          className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+          title={`Nhật ký sự kiện (Phím 4) — ${String(eventCount)} sự kiện`}
+          className={`flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            collapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
+          } ${
             activeTab === "logs"
               ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
               : "text-slate-300 hover:bg-[#0F141B]"
           }`}
         >
           <span className="flex items-center gap-2.5">
-            <ScrollText className="h-4 w-4" aria-hidden="true" />
-            <span>Nhật ký sự kiện</span>
+            <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {!collapsed && <span>Nhật ký sự kiện</span>}
           </span>
-          <span className="rounded bg-[#0F141B] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-            {eventCount}
-          </span>
+          {!collapsed && (
+            <span className="rounded bg-[#0F141B] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+              {eventCount}
+            </span>
+          )}
         </button>
       </nav>
 
       {/* Agent list */}
-      <div className="flex-1 overflow-y-auto p-3">
-        <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Nhân sự AI ({AGENT_PROFILES.length})
-        </div>
+      <div className={`flex-1 overflow-y-auto ${collapsed ? "p-2" : "p-3"}`}>
+        {!collapsed && (
+          <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Nhân sự AI ({AGENT_PROFILES.length})
+          </div>
+        )}
         <div className="space-y-1.5">
           {AGENT_PROFILES.map((agent) => {
             const snap = snapshots[agent.id];
-            const stateLabel = AGENT_STATE_VI[snap?.state ?? "idle"];
+            const stateInfo = AGENT_STATE_VI[snap?.state ?? "idle"];
             const active = selectedAgentId === agent.id;
             return (
               <button
@@ -169,23 +248,42 @@ export function Sidebar({
                 onClick={() => {
                   onSelectAgent(agent.id);
                 }}
-                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+                title={`${agent.name} (${stateInfo.label}) — ${agent.deskId}`}
+                className={`flex w-full items-center rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+                  collapsed ? "justify-center p-2" : "justify-between px-3 py-2 text-left"
+                } ${
                   active
                     ? "border-[#4C8DF6] bg-[#0F141B]"
                     : "border-slate-800 bg-[#0F141B]/60 hover:border-slate-700"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: agent.color }}
-                  />
-                  <div>
-                    <div className="text-xs font-semibold text-slate-100">{agent.name}</div>
-                    <div className="text-[11px] text-slate-400">{stateLabel}</div>
-                  </div>
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
+                    {stateInfo.active && (
+                      <span
+                        className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75"
+                        style={{ backgroundColor: agent.color }}
+                      />
+                    )}
+                    <span
+                      className="relative inline-flex h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: agent.color }}
+                    />
+                  </span>
+                  {!collapsed && (
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-slate-100">
+                        {agent.name}
+                      </div>
+                      <div className={`text-[11px] font-medium ${stateInfo.textClass}`}>
+                        {stateInfo.label}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <span className="font-mono text-[10px] text-slate-500">{agent.deskId}</span>
+                {!collapsed && (
+                  <span className="font-mono text-[10px] text-slate-500">{agent.deskId}</span>
+                )}
               </button>
             );
           })}
@@ -193,9 +291,16 @@ export function Sidebar({
       </div>
 
       {serverMode && (
-        <div className="border-t border-slate-800 px-3 py-2.5">
+        <div className={`border-t border-slate-800 ${collapsed ? "p-2" : "px-3 py-2.5"}`}>
           <div
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+            title={
+              serverMode.mockMode
+                ? "Chế độ: Mock (Giả lập)"
+                : `Model mặc định: ${serverMode.model}`
+            }
+            className={`flex items-center rounded-lg border text-[11px] font-medium ${
+              collapsed ? "justify-center p-2" : "gap-1.5 px-2.5 py-1.5"
+            } ${
               serverMode.mockMode
                 ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
                 : "border-sky-500/40 bg-sky-500/10 text-sky-300"
@@ -204,12 +309,12 @@ export function Sidebar({
             {serverMode.mockMode ? (
               <>
                 <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Chế độ: Mock (Giả lập)</span>
+                {!collapsed && <span className="truncate">Chế độ: Mock (Giả lập)</span>}
               </>
             ) : (
               <>
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Model: {serverMode.model}</span>
+                {!collapsed && <span className="truncate">Model: {serverMode.model}</span>}
               </>
             )}
           </div>
@@ -217,14 +322,21 @@ export function Sidebar({
       )}
 
       {/* User footer */}
-      <div className="flex items-center justify-between border-t border-slate-800 p-3">
-        <div className="min-w-0">
-          <div className="truncate text-xs font-semibold text-slate-100">{user.name}</div>
-          <div className="truncate text-[11px] text-slate-400">{user.email}</div>
-        </div>
+      <div
+        className={`flex items-center border-t border-slate-800 ${
+          collapsed ? "justify-center p-2" : "justify-between p-3"
+        }`}
+      >
+        {!collapsed && (
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-slate-100">{user.name}</div>
+            <div className="truncate text-[11px] text-slate-400">{user.email}</div>
+          </div>
+        )}
         <button
           type="button"
           onClick={onLogout}
+          title={`Đăng xuất (${user.email})`}
           aria-label="Đăng xuất"
           className="rounded-lg border border-slate-700 bg-[#0F141B] p-2 text-slate-300 transition hover:border-rose-500 hover:text-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500"
         >

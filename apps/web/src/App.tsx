@@ -12,6 +12,9 @@ import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
 import { ReplayControls } from "./components/ui/ReplayControls";
 import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
 import { TaskBoard } from "./components/ui/TaskBoard";
+import { TaskDetailModal, type TaskDetailItem } from "./components/ui/TaskDetailModal";
+import { TaskToastContainer } from "./components/ui/TaskToastContainer";
+import { apiFetch } from "./lib/api";
 import { useEventSocket } from "./hooks/useEventSocket";
 import { AgentDevPanel } from "./scene/agents/AgentDevPanel";
 import { OfficeScene } from "./scene/OfficeScene";
@@ -45,6 +48,67 @@ function AuthenticatedWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("office");
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [toastTask, setToastTask] = useState<TaskDetailItem | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("agent-office.sidebarCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("agent-office.sidebarCollapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setNewTaskOpen((prev) => !prev);
+        return;
+      }
+
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "b" || key === "[") {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (key === "1") {
+        setActiveTab("office");
+      } else if (key === "2") {
+        setActiveTab("tasks");
+      } else if (key === "3") {
+        setActiveTab("costs");
+      } else if (key === "4") {
+        setActiveTab("logs");
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
@@ -75,6 +139,25 @@ function AuthenticatedWorkspace() {
 
   if (!user) return null;
 
+  const handleInspectToastTask = async (taskId: string) => {
+    try {
+      const res = await apiFetch("/tasks");
+      if (!res.ok) {
+        setActiveTab("tasks");
+        return;
+      }
+      const data = (await res.json()) as { tasks?: TaskDetailItem[] };
+      const found = data.tasks?.find((t) => t.id === taskId);
+      if (found) {
+        setToastTask(found);
+      } else {
+        setActiveTab("tasks");
+      }
+    } catch {
+      setActiveTab("tasks");
+    }
+  };
+
   return (
     <>
       {isMobile ? (
@@ -86,6 +169,9 @@ function AuthenticatedWorkspace() {
           }}
           onOpenNewTask={() => {
             setNewTaskOpen(true);
+          }}
+          onInspectTask={(taskId) => {
+            void handleInspectToastTask(taskId);
           }}
           onLogout={logout}
         />
@@ -105,6 +191,8 @@ function AuthenticatedWorkspace() {
             eventCount={events.length}
             user={user}
             onLogout={logout}
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={toggleSidebar}
           />
 
           <main className="relative flex-1 overflow-hidden">
@@ -115,7 +203,12 @@ function AuthenticatedWorkspace() {
                 <OfficeCustomizer />
                 <ApprovalBanner />
                 <ReplayControls />
-                <OfficeStatusBar connectionStatus={status} />
+                <OfficeStatusBar
+                  connectionStatus={status}
+                  onInspectTask={(taskId) => {
+                    void handleInspectToastTask(taskId);
+                  }}
+                />
               </>
             )}
 
@@ -131,7 +224,13 @@ function AuthenticatedWorkspace() {
               />
             )}
 
-            {activeTab === "costs" && <CostDashboard />}
+            {activeTab === "costs" && (
+              <CostDashboard
+                onInspectTask={(taskId) => {
+                  void handleInspectToastTask(taskId);
+                }}
+              />
+            )}
 
             {activeTab === "logs" && (
               <section className="flex h-full flex-col p-6">
@@ -153,7 +252,7 @@ function AuthenticatedWorkspace() {
                     </button>
                   </div>
                 </div>
-                <div className="flex-1 overflow-y-auto pr-1">
+                <div className="min-h-0 flex-1 overflow-hidden">
                   <EventDebugList events={events} />
                 </div>
               </section>
@@ -170,6 +269,22 @@ function AuthenticatedWorkspace() {
           }}
         />
       )}
+
+      <TaskToastContainer
+        onInspectTask={(taskId) => {
+          void handleInspectToastTask(taskId);
+        }}
+      />
+
+      <TaskDetailModal
+        task={toastTask}
+        onClose={() => {
+          setToastTask(null);
+        }}
+        onReplayStart={() => {
+          setActiveTab("office");
+        }}
+      />
 
       <NewTaskModal
         open={newTaskOpen}

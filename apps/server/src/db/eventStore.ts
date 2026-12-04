@@ -8,6 +8,7 @@ export type EventPublisher = (envelope: EventEnvelope) => Promise<void> | void;
 
 export interface TaskRecord {
   id: string;
+  userId: string;
   title: string;
   description: string;
   status: "todo" | "running" | "done" | "failed";
@@ -22,6 +23,7 @@ export interface TaskRecord {
 
 export interface CreateTaskInput {
   id: string;
+  userId?: string;
   title: string;
   description: string;
   priority: "normal" | "important";
@@ -34,7 +36,7 @@ export interface OfficeStore {
   getEventsSince: (lastSeq: number, limit?: number) => Promise<EventEnvelope[]>;
   getTaskEvents: (taskId: string) => Promise<EventEnvelope[]>;
   createTask: (input: CreateTaskInput) => Promise<TaskRecord>;
-  listTasks: () => Promise<TaskRecord[]>;
+  listTasks: (userId?: string) => Promise<TaskRecord[]>;
   getTask: (taskId: string) => Promise<TaskRecord | null>;
   updateTask: (
     taskId: string,
@@ -85,6 +87,7 @@ export class InMemoryOfficeStore implements OfficeStore {
     const now = new Date().toISOString();
     const record: TaskRecord = {
       id: input.id,
+      userId: input.userId ?? "user-demo",
       title: input.title,
       description: input.description,
       status: "todo",
@@ -100,9 +103,11 @@ export class InMemoryOfficeStore implements OfficeStore {
     return Promise.resolve(record);
   }
 
-  listTasks(): Promise<TaskRecord[]> {
+  listTasks(userId?: string): Promise<TaskRecord[]> {
+    const all = [...this.tasks.values()];
+    const filtered = userId ? all.filter((t) => t.userId === userId) : all;
     return Promise.resolve(
-      [...this.tasks.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     );
   }
 
@@ -222,6 +227,7 @@ export class PostgresOfficeStore implements OfficeStore {
       .insert(tasksTable)
       .values({
         id: input.id,
+        userId: input.userId ?? "user-demo",
         title: input.title,
         description: input.description,
         status: "todo",
@@ -237,8 +243,14 @@ export class PostgresOfficeStore implements OfficeStore {
     return this.toTaskRecord(inserted);
   }
 
-  async listTasks(): Promise<TaskRecord[]> {
-    const rows = await this.db.select().from(tasksTable).orderBy(desc(tasksTable.createdAt));
+  async listTasks(userId?: string): Promise<TaskRecord[]> {
+    const rows = userId
+      ? await this.db
+          .select()
+          .from(tasksTable)
+          .where(eq(tasksTable.userId, userId))
+          .orderBy(desc(tasksTable.createdAt))
+      : await this.db.select().from(tasksTable).orderBy(desc(tasksTable.createdAt));
     return rows.map((row) => this.toTaskRecord(row));
   }
 
@@ -275,6 +287,7 @@ export class PostgresOfficeStore implements OfficeStore {
   private toTaskRecord(row: typeof tasksTable.$inferSelect): TaskRecord {
     return {
       id: row.id,
+      userId: row.userId,
       title: row.title,
       description: row.description,
       status: row.status as TaskRecord["status"],

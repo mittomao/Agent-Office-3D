@@ -1,4 +1,6 @@
-import { MessageSquare, Wrench, X } from "lucide-react";
+import { Cpu, MessageSquare, Wrench, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
 
@@ -20,8 +22,57 @@ export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
   const profile = AGENT_PROFILES.find((a) => a.id === agentId);
   const snapshot = useAgentUiStore((s) => s.snapshots[agentId]);
   const events = useEventStore((s) => s.events);
+  const [activeModel, setActiveModel] = useState<string>("");
+  const [isAuto, setIsAuto] = useState<boolean>(true);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [savingModel, setSavingModel] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch("/agents")
+      .then((res) =>
+        res.ok
+          ? (res.json() as Promise<{
+              agents?: { id: string; model?: string; isAuto?: boolean }[];
+              availableModels?: string[];
+            }>)
+          : null,
+      )
+      .then((data) => {
+        if (!active || !data) return;
+        const found = data.agents?.find((a) => a.id === agentId);
+        if (found?.model) setActiveModel(found.model);
+        if (typeof found?.isAuto === "boolean") setIsAuto(found.isAuto);
+        if (Array.isArray(data.availableModels)) setAvailableModels(data.availableModels);
+      })
+      .catch(() => {
+        // Ignore transient network errors
+      });
+    return () => {
+      active = false;
+    };
+  }, [agentId]);
 
   if (!profile) return null;
+
+  const handleModelChange = async (value: string) => {
+    setSavingModel(true);
+    try {
+      const nextModel = value === "__auto__" ? null : value;
+      const res = await apiFetch(`/agents/${agentId}/model`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: nextModel }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { model?: string; isAuto?: boolean };
+        if (data.model) setActiveModel(data.model);
+        if (typeof data.isAuto === "boolean") setIsAuto(data.isAuto);
+      }
+    } finally {
+      setSavingModel(false);
+    }
+  };
 
   const agentEvents = events
     .filter((env) => "agentId" in env.event && env.event.agentId === agentId)
@@ -30,7 +81,7 @@ export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
   return (
     <aside
       aria-label={`Chi tiết ${profile.name}`}
-      className="fixed bottom-4 right-4 top-4 z-30 flex w-80 flex-col rounded-2xl border border-slate-800 bg-[#1A212C]/95 p-4 text-slate-100 shadow-2xl backdrop-blur"
+      className="animate-slide-in-right fixed bottom-4 right-4 top-4 z-30 flex w-80 flex-col rounded-2xl border border-slate-800 bg-[#1A212C]/95 p-4 text-slate-100 shadow-2xl backdrop-blur"
     >
       <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2.5">
@@ -64,6 +115,45 @@ export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
           </div>
         )}
       </div>
+
+      {activeModel && (
+        <div className="mb-4 rounded-xl border border-slate-800 bg-[#0F141B] p-3">
+          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+            <span className="flex items-center gap-1.5 text-slate-400">
+              <Cpu className="h-3.5 w-3.5 text-[#4C8DF6]" aria-hidden="true" />
+              <span>Model AI đang dùng</span>
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                isAuto
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-amber-500/15 text-amber-300"
+              }`}
+            >
+              {isAuto ? "Mặc định" : "Tùy chọn"}
+            </span>
+          </div>
+          <div className="mb-2 font-mono text-xs font-semibold text-slate-100">{activeModel}</div>
+          {availableModels.length > 0 && activeModel !== "mock" && (
+            <select
+              value={isAuto ? "__auto__" : activeModel}
+              disabled={savingModel}
+              onChange={(e) => {
+                void handleModelChange(e.target.value);
+              }}
+              aria-label={`Chọn model cho ${profile.name}`}
+              className="w-full rounded-lg border border-slate-700 bg-[#1A212C] px-2.5 py-1.5 font-mono text-[11px] text-slate-200 focus:border-[#4C8DF6] focus:outline-none disabled:opacity-50"
+            >
+              <option value="__auto__">Mặc định (GEMINI_MODEL)</option>
+              {availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
 
       <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
         Hoạt động gần đây

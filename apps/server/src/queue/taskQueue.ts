@@ -1,14 +1,17 @@
 import { Queue, Worker, type ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
 import { TaskBudgetTracker } from "../agents/budget.js";
+import type { ModelResolver } from "../agents/modelResolver.js";
 import { runAgentTurn } from "../agents/runtime.js";
 import type { ServerConfig } from "../config.js";
 import type { OfficeStore } from "../db/eventStore.js";
 import { MemoryStore } from "../db/memoryStore.js";
+import { resolveUserWorkspaceRoot } from "../tools/workspaceSandbox.js";
 
 export interface TaskOrchestrator {
   enqueueTask: (taskId: string) => Promise<void>;
   cancelTask: (taskId: string) => Promise<boolean>;
+  setFollowUp: (taskId: string, instruction: string) => void;
   clearTaskCheckpoint: (taskId: string) => void;
   close: () => Promise<void>;
 }
@@ -100,9 +103,11 @@ export function createTaskOrchestrator(
   config: ServerConfig,
   store: OfficeStore,
   memoryStore?: MemoryStore,
+  modelResolver?: ModelResolver,
 ): TaskOrchestrator {
   const activeBudgets = new Map<string, TaskBudgetTracker>();
   const taskCheckpoints = new Map<string, PipelineCheckpoint>();
+  const pendingFollowUps = new Map<string, string>();
   const memory = memoryStore ?? new MemoryStore(null, config.mockMode ? "" : config.geminiApiKey);
 
   const runPipeline = async (taskId: string): Promise<void> => {
@@ -111,11 +116,24 @@ export function createTaskOrchestrator(
 
     const budget = new TaskBudgetTracker(task.tokenBudget, config.taskTimeoutMs, task.tokensUsed);
     activeBudgets.set(taskId, budget);
+    const followUpInstruction = pendingFollowUps.get(taskId);
+    if (followUpInstruction) {
+      pendingFollowUps.delete(taskId);
+    }
     const checkpoint =
       taskCheckpoints.get(taskId) ??
-      (task.tokensUsed > 0
+      (task.tokensUsed > 0 || followUpInstruction
         ? await reconstructCheckpointFromEvents(store, taskId, task.priority)
         : {});
+    if (followUpInstruction) {
+      delete checkpoint.codeResult;
+      delete checkpoint.reviewResult;
+      checkpoint.route = {
+        needResearch: false,
+        needCoder: true,
+        needReviewer: true,
+      };
+    }
     taskCheckpoints.set(taskId, checkpoint);
 
     let currentAgent: "director" | "planner" | "research" | "coder" | "reviewer" = "planner";
@@ -126,8 +144,9 @@ export function createTaskOrchestrator(
           ? resolveRoute(task.title, task.description, checkpoint.plan)
           : undefined);
 
-      const leadAgent =
-        checkpoint.reviewResult !== undefined
+      const leadAgent = followUpInstruction
+        ? "coder"
+        : checkpoint.reviewResult !== undefined
           ? task.priority === "important"
             ? "director"
             : "reviewer"
@@ -200,6 +219,10 @@ export function createTaskOrchestrator(
         return;
       }
 
+      const taskWorkspaceRoot = resolveUserWorkspaceRoot(config.workspaceRoot, task.userId);
+      const getModel = (role: "director" | "planner" | "research" | "coder" | "reviewer") =>
+        modelResolver?.getActiveModelForRole(role) ?? config.geminiModel;
+
       let executiveBrief = checkpoint.executiveBrief ?? "";
       if (task.priority === "important" && checkpoint.executiveBrief === undefined) {
         currentAgent = "director";
@@ -222,8 +245,9 @@ export function createTaskOrchestrator(
           role: "director",
           prompt: `IMPORTANT TASK: ${task.title}\nDetails: ${task.description || "None"}\nProvide executive direction and key quality criteria for Planner and the team.`,
           apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          workspaceRoot: config.workspaceRoot,
+          model: getModel("director"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
         });
@@ -239,7 +263,7 @@ export function createTaskOrchestrator(
       }
 
       let plan = checkpoint.plan;
-      if (plan === undefined) {
+      if (plan === undefined && !followUpInstruction) {
         const relatedMemories = await memory.searchMemories(
           `${task.title} ${task.description || ""}`,
           3,
@@ -256,15 +280,18 @@ export function createTaskOrchestrator(
           role: "planner",
           prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}${memoryContext}\nCreate a concise plan.`,
           apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          workspaceRoot: config.workspaceRoot,
+          model: getModel("planner"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
         });
         checkpoint.plan = plan;
       }
 
-      const resolvedRoute = checkpoint.route ?? resolveRoute(task.title, task.description, plan);
+      const resolvedPlan = plan ?? `Task: ${task.title}\n${task.description || ""}`;
+      const resolvedRoute =
+        checkpoint.route ?? resolveRoute(task.title, task.description, resolvedPlan);
       checkpoint.route = resolvedRoute;
 
       let researchResult = checkpoint.researchResult;
@@ -290,10 +317,11 @@ export function createTaskOrchestrator(
         researchResult = await runAgentTurn({
           taskId,
           role: "research",
-          prompt: `Current date (Asia/Ho_Chi_Minh): ${solarDate} (Âm lịch: ${lunarDate})\nTask: ${task.title}\nDetails: ${task.description || "None"}\nPlan:\n${plan}\n\nYour ONLY job is to gather verified facts: call web_search (for external/live facts) and/or search_text/read_file (for workspace files), then report the exact findings and source URLs. Do NOT try to write files (Coder will write the output file after you).`,
+          prompt: `Current date (Asia/Ho_Chi_Minh): ${solarDate} (Âm lịch: ${lunarDate})\nTask: ${task.title}\nDetails: ${task.description || "None"}\nPlan:\n${resolvedPlan}\n\nYour ONLY job is to gather verified facts: call web_search (for external/live facts) and/or search_text/read_file (for workspace files), then report the exact findings and source URLs. Do NOT try to write files (Coder will write the output file after you).`,
           apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          workspaceRoot: config.workspaceRoot,
+          model: getModel("research"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
         });
@@ -304,7 +332,13 @@ export function createTaskOrchestrator(
       if (resolvedRoute.needCoder && codeResult === undefined) {
         currentAgent = "coder";
         await store.updateTask(taskId, { assigneeId: "coder" });
-        if (task.tokensUsed > 0) {
+        if (followUpInstruction) {
+          await store.appendEvent(taskId, {
+            type: "agent.say",
+            agentId: "coder",
+            text: `Nhận yêu cầu chỉnh sửa tiếp: ${followUpInstruction}`,
+          });
+        } else if (task.tokensUsed > 0) {
           await store.appendEvent(taskId, {
             type: "agent.say",
             agentId: "coder",
@@ -314,13 +348,17 @@ export function createTaskOrchestrator(
         const researchSection = researchResult
           ? `\n\nVerified Research Findings (use these exact facts/numbers/sources, do NOT invent data):\n${researchResult}`
           : "";
+        const coderPrompt = followUpInstruction
+          ? `Follow-up change request for task "${task.title}":\n${followUpInstruction}\n\nOriginal plan:\n${resolvedPlan}${researchSection}\n\nInspect existing workspace files and apply the requested changes cleanly.`
+          : `Implement this plan for task "${task.title}":\n${resolvedPlan}${researchSection}`;
         codeResult = await runAgentTurn({
           taskId,
           role: "coder",
-          prompt: `Implement this plan for task "${task.title}":\n${plan}${researchSection}`,
+          prompt: coderPrompt,
           apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          workspaceRoot: config.workspaceRoot,
+          model: getModel("coder"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
         });
@@ -338,20 +376,21 @@ export function createTaskOrchestrator(
             text: "Tiếp tục kiểm tra kết quả từ bước Reviewer.",
           });
         }
-        const workSummary = codeResult ?? researchResult ?? plan;
+        const workSummary = codeResult ?? researchResult ?? resolvedPlan;
         reviewResult = await runAgentTurn({
           taskId,
           role: "reviewer",
           prompt: `Review the work done for task "${task.title}":\n${workSummary}`,
           apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          workspaceRoot: config.workspaceRoot,
+          model: getModel("reviewer"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
         });
         checkpoint.reviewResult = reviewResult;
       }
-      const finalSummary = reviewResult ?? codeResult ?? researchResult ?? plan;
+      const finalSummary = reviewResult ?? codeResult ?? researchResult ?? resolvedPlan;
       if (
         finalSummary.startsWith('{"error":') ||
         finalSummary.startsWith("Lỗi thực thi:") ||
@@ -377,8 +416,9 @@ export function createTaskOrchestrator(
           role: "director",
           prompt: `Final executive sign-off for IMPORTANT task "${task.title}".\nReviewer report:\n${finalSummary}`,
           apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          workspaceRoot: config.workspaceRoot,
+          model: getModel("director"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
         });
@@ -461,8 +501,12 @@ export function createTaskOrchestrator(
         });
         return true;
       },
+      setFollowUp: (taskId, instruction) => {
+        pendingFollowUps.set(taskId, instruction);
+      },
       clearTaskCheckpoint: (taskId) => {
         taskCheckpoints.delete(taskId);
+        pendingFollowUps.delete(taskId);
       },
       close: () => Promise.resolve(),
     };
@@ -503,8 +547,12 @@ export function createTaskOrchestrator(
       });
       return true;
     },
+    setFollowUp: (taskId, instruction) => {
+      pendingFollowUps.set(taskId, instruction);
+    },
     clearTaskCheckpoint: (taskId) => {
       taskCheckpoints.delete(taskId);
+      pendingFollowUps.delete(taskId);
     },
     close: async () => {
       await worker.close();

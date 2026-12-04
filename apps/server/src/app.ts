@@ -2,9 +2,20 @@ import websocket from "@fastify/websocket";
 import { safeParseEventEnvelope, type EventEnvelope } from "@agent-office/protocol";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
-import { AuthService } from "./auth/authService.js";
+import { AuthService, type PublicUser } from "./auth/authService.js";
+import { ModelResolver } from "./agents/modelResolver.js";
 import type { ServerConfig } from "./config.js";
-import { createDbConnection, type DbConnection } from "./db/client.js";
+import {
+  createDbConnection,
+  ensureUserIsolationSchema,
+  type DbConnection,
+} from "./db/client.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    authUser?: PublicUser;
+  }
+}
 import {
   InMemoryOfficeStore,
   PostgresOfficeStore,
@@ -48,19 +59,26 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
     ? createInMemoryPubSub()
     : createRedisPubSub(config.redisUrl);
 
-  const store: OfficeStore = config.mockMode
-    ? new InMemoryOfficeStore((env) => pubsub.publish(env))
-    : (() => {
-        dbConn = createDbConnection(config.databaseUrl);
-        return new PostgresOfficeStore(dbConn.db, (env) => pubsub.publish(env));
-      })();
+  let store: OfficeStore;
+  if (config.mockMode) {
+    store = new InMemoryOfficeStore((env) => pubsub.publish(env));
+  } else {
+    dbConn = createDbConnection(config.databaseUrl);
+    await ensureUserIsolationSchema(dbConn.pool);
+    store = new PostgresOfficeStore(dbConn.db, (env) => pubsub.publish(env));
+  }
 
   const memoryStore = new MemoryStore(
     dbConn ? dbConn.db : null,
     config.mockMode ? "" : config.geminiApiKey,
   );
-  const orchestrator = createTaskOrchestrator(config, store, memoryStore);
-  const authService = new AuthService(config.authSecret, true);
+  const modelResolver = new ModelResolver(config.geminiApiKey, config.geminiModel, config.mockMode);
+  if (!config.mockMode && config.geminiApiKey) {
+    void modelResolver.discover();
+  }
+  const orchestrator = createTaskOrchestrator(config, store, memoryStore, modelResolver);
+  const authService = new AuthService(config.authSecret, true, dbConn ? dbConn.db : undefined);
+  await authService.init();
   const mockRunner = config.mockMode ? new MockEventRunner() : null;
 
   const broadcast = (envelope: EventEnvelope): void => {
@@ -100,9 +118,10 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
     if (!user) {
       return reply.code(401).send({ error: "Chưa đăng nhập hoặc phiên đã hết hạn" });
     }
+    request.authUser = user;
   });
 
-  registerTaskRoutes(fastify, config, store, orchestrator);
+  registerTaskRoutes(fastify, config, store, orchestrator, modelResolver);
   registerApprovalRoutes(fastify);
 
   fastify.get("/ws", { websocket: true }, (socket, request) => {

@@ -1,6 +1,48 @@
-import { Send, X } from "lucide-react";
+import { Send, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
+
+interface TaskTemplate {
+  label: string;
+  title: string;
+  description: string;
+  priority: "normal" | "important";
+  tokenBudget: number;
+}
+
+const TASK_TEMPLATES: readonly TaskTemplate[] = [
+  {
+    label: "Trang Web / UI tĩnh",
+    title: "Tạo trang Landing Page",
+    description:
+      "Tạo 1 trang HTML tĩnh hiện đại, responsive, dùng CSS gọn nhẹ và lưu vào web/index.html.",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    label: "Tra cứu & Báo cáo (.md)",
+    title: "Tra cứu & Tổng hợp thông tin",
+    description:
+      "Tìm kiếm thông tin mới nhất về chủ đề yêu cầu, trích dẫn nguồn rõ ràng và lưu báo cáo ra tệp markdown (.md).",
+    priority: "normal",
+    tokenBudget: 30_000,
+  },
+  {
+    label: "Viết & Kiểm thử Code",
+    title: "Viết module tiện ích",
+    description: "Thiết kế, cài đặt mã nguồn sạch kèm kiểm thử cơ bản trong workspace.",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    label: "Chiến lược (Quan trọng)",
+    title: "Đánh giá & Lập kế hoạch tổng thể",
+    description:
+      "Họp nhóm cùng Giám đốc để phân tích yêu cầu, đánh giá rủi ro và lập tài liệu triển khai chi tiết.",
+    priority: "important",
+    tokenBudget: 60_000,
+  },
+];
 
 interface NewTaskModalProps {
   open: boolean;
@@ -65,9 +107,9 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-task-modal-title"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="animate-fade-in fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
+      <div className="animate-scale-in w-full max-w-lg rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="new-task-modal-title" className="text-base font-bold">
             Giao việc mới cho AI Agent
@@ -90,6 +132,30 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
             {error}
           </div>
         )}
+
+        <div className="mb-3">
+          <div className="mb-1.5 flex items-center gap-1 text-[11px] font-medium text-slate-400">
+            <Sparkles className="h-3 w-3 text-[#4C8DF6]" aria-hidden="true" />
+            <span>Mẫu giao việc nhanh:</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {TASK_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.label}
+                type="button"
+                onClick={() => {
+                  setTitle(tpl.title);
+                  setDescription(tpl.description);
+                  setPriority(tpl.priority);
+                  setTokenBudget(tpl.tokenBudget);
+                }}
+                className="rounded-lg border border-slate-700 bg-[#0F141B] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-[#4C8DF6] hover:text-white"
+              >
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <form
           onSubmit={(e) => {

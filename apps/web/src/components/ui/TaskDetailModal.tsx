@@ -1,8 +1,26 @@
 import type { EventEnvelope } from "@agent-office/protocol";
-import { FileText, MessageSquare, Play, RotateCcw, Trash2, Wrench, X } from "lucide-react";
+import {
+  Check,
+  Code2,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Play,
+  RotateCcw,
+  Send,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { useReplayStore } from "../../stores/replayStore";
+import { MarkdownPreview } from "./MarkdownPreview";
 
 export interface TaskDetailItem {
   id: string;
@@ -20,6 +38,7 @@ interface TaskDetailModalProps {
   onReplayStart?: () => void;
   onRetry?: (taskId: string) => Promise<void> | void;
   onDelete?: (taskId: string) => Promise<void> | void;
+  onFollowUp?: (taskId: string, instruction: string) => Promise<void> | void;
 }
 
 export function TaskDetailModal({
@@ -28,10 +47,17 @@ export function TaskDetailModal({
   onReplayStart,
   onRetry,
   onDelete,
+  onFollowUp,
 }: TaskDetailModalProps) {
   const [events, setEvents] = useState<EventEnvelope[]>([]);
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
+  const [previewMode, setPreviewMode] = useState<"preview" | "code">("preview");
+  const [expandedPreview, setExpandedPreview] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [followUpText, setFollowUpText] = useState("");
+  const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
+  const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -76,10 +102,120 @@ export function TaskDetailModal({
     if (!res.ok) return;
     const data = (await res.json()) as { path: string; content: string };
     setSelectedFile(data);
+    setCopied(false);
+    const lower = data.path.toLowerCase();
+    setPreviewMode(
+      lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".md")
+        ? "preview"
+        : "code",
+    );
   };
+
+  const handleCopyFile = async () => {
+    if (!selectedFile) return;
+    try {
+      await navigator.clipboard.writeText(selectedFile.content);
+      setCopied(true);
+      setTimeout(() => {
+        setCopied(false);
+      }, 1500);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const handleDownloadFile = () => {
+    if (!selectedFile) return;
+    const blob = new Blob([selectedFile.content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = selectedFile.path.split("/").pop() ?? "file.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleOpenHtmlNewTab = () => {
+    if (!selectedFile) return;
+    const blob = new Blob([selectedFile.content], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 60_000);
+  };
+
+  const handleSubmitFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onFollowUp || !followUpText.trim() || submittingFollowUp) return;
+    setSubmittingFollowUp(true);
+    setFollowUpError(null);
+    try {
+      await onFollowUp(task.id, followUpText.trim());
+      setFollowUpText("");
+      onClose();
+    } catch (err) {
+      setFollowUpError(err instanceof Error ? err.message : "Không thể gửi yêu cầu chỉnh sửa");
+    } finally {
+      setSubmittingFollowUp(false);
+    }
+  };
+
+  const selectedLower = selectedFile?.path.toLowerCase() ?? "";
+  const isHtmlFile = selectedLower.endsWith(".html") || selectedLower.endsWith(".htm");
+  const isMdFile = selectedLower.endsWith(".md");
+  const supportsPreview = isHtmlFile || isMdFile;
 
   const sayEvents = events.filter((e) => e.event.type === "agent.say");
   const toolEvents = events.filter((e) => e.event.type === "tool.call");
+
+  const workspaceFileSet = new Set(files.filter((f) => !f.endsWith("/")));
+  const touchedFilesSet = new Set<string>();
+
+  for (const env of events) {
+    if (
+      env.event.type === "tool.call" &&
+      env.event.tool === "write_file" &&
+      env.event.status === "end" &&
+      env.event.summary?.startsWith("Đã ghi tệp: ")
+    ) {
+      const rel = env.event.summary.slice("Đã ghi tệp: ".length).trim();
+      if (workspaceFileSet.has(rel)) {
+        touchedFilesSet.add(rel);
+      }
+    } else if (
+      env.event.type === "approval.request" &&
+      env.event.tool === "write_file" &&
+      env.event.status === "approved" &&
+      env.event.summary.startsWith("Ghi đè file đã tồn tại: ")
+    ) {
+      const rel = env.event.summary
+        .slice("Ghi đè file đã tồn tại: ".length)
+        .trim()
+        .replace(/^\/+/, "")
+        .replace(/^\.\//, "");
+      if (workspaceFileSet.has(rel)) {
+        touchedFilesSet.add(rel);
+      }
+    }
+  }
+
+  // Fallback for historical tasks created before write_file summaries included paths
+  if (touchedFilesSet.size === 0) {
+    const taskCorpus = [
+      task.description,
+      ...sayEvents.map((e) => (e.event.type === "agent.say" ? e.event.text : "")),
+    ].join("\n");
+    for (const filePath of workspaceFileSet) {
+      if (taskCorpus.includes(filePath)) {
+        touchedFilesSet.add(filePath);
+      }
+    }
+  }
+
+  const taskFiles = [...touchedFilesSet].sort();
 
   return (
     <div
@@ -90,7 +226,7 @@ export function TaskDetailModal({
     >
       <div className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-4 border-b border-slate-800 pb-3">
-          <div>
+          <div className="min-w-0 flex-1">
             <h2 id="task-detail-title" className="text-base font-bold">
               {task.title}
             </h2>
@@ -108,7 +244,7 @@ export function TaskDetailModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {task.status === "failed" && onRetry && (
               <button
                 type="button"
@@ -117,9 +253,9 @@ export function TaskDetailModal({
                     onClose();
                   });
                 }}
-                className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Thử lại</span>
               </button>
             )}
@@ -131,9 +267,9 @@ export function TaskDetailModal({
                     onClose();
                   });
                 }}
-                className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-950/70"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-950/70"
               >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Xóa</span>
               </button>
             )}
@@ -145,9 +281,9 @@ export function TaskDetailModal({
                   onClose();
                   onReplayStart?.();
                 }}
-                className="flex items-center gap-1.5 rounded-xl bg-[#4C8DF6] px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-[#6BA1FA]"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4C8DF6] px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-[#6BA1FA]"
               >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Phát lại trên 3D</span>
               </button>
             )}
@@ -247,45 +383,153 @@ export function TaskDetailModal({
             </div>
           </div>
 
-          {/* Right: Workspace files + preview */}
+          {/* Right: Workspace files changed by this task + preview */}
           <div className="flex flex-col">
             <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <FileText className="h-3.5 w-3.5 text-[#8B5CF6]" aria-hidden="true" />
-              <span>Tệp trong Workspace ({files.length})</span>
+              <span>Tệp của tác vụ ({taskFiles.length})</span>
             </h3>
             <div className="mb-3 flex flex-wrap gap-1.5">
-              {files.length === 0 ? (
-                <span className="text-xs text-slate-500">Chưa có tệp nào.</span>
+              {taskFiles.length === 0 ? (
+                <span className="text-xs text-slate-500">
+                  Tác vụ này chưa tạo hoặc chỉnh sửa tệp nào.
+                </span>
               ) : (
-                files
-                  .filter((f) => !f.endsWith("/"))
-                  .map((file) => (
-                    <button
-                      key={file}
-                      type="button"
-                      onClick={() => {
-                        void handlePreviewFile(file);
-                      }}
-                      className={`rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
-                        selectedFile?.path === file
-                          ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
-                          : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-500"
-                      }`}
-                    >
-                      {file}
-                    </button>
-                  ))
+                taskFiles.map((file) => (
+                  <button
+                    key={file}
+                    type="button"
+                    onClick={() => {
+                      void handlePreviewFile(file);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
+                      selectedFile?.path === file
+                        ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
+                        : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-500"
+                    }`}
+                  >
+                    {file}
+                  </button>
+                ))
               )}
             </div>
 
             {selectedFile ? (
-              <div className="flex-1 overflow-auto rounded-xl border border-slate-800 bg-[#0F141B] p-3">
-                <div className="mb-2 font-mono text-[11px] text-[#4C8DF6]">
-                  {selectedFile.path}
+              <div
+                className={
+                  expandedPreview
+                    ? "fixed inset-4 z-50 flex flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0F141B] shadow-2xl"
+                    : "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0F141B]"
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
+                  <span className="truncate font-mono text-[11px] text-[#4C8DF6]">
+                    {selectedFile.path}
+                  </span>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {supportsPreview && (
+                      <div className="flex rounded-lg border border-slate-700 bg-[#1A212C] p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewMode("preview");
+                          }}
+                          className={`flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                            previewMode === "preview"
+                              ? "bg-[#4C8DF6] text-slate-950"
+                              : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                          <span>Xem trước</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewMode("code");
+                          }}
+                          className={`flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                            previewMode === "code"
+                              ? "bg-[#4C8DF6] text-slate-950"
+                              : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          <Code2 className="h-3 w-3" aria-hidden="true" />
+                          <span>Mã nguồn</span>
+                        </button>
+                      </div>
+                    )}
+                    {isHtmlFile && (
+                      <button
+                        type="button"
+                        onClick={handleOpenHtmlNewTab}
+                        title="Mở trang HTML ở tab mới"
+                        className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-[11px] text-slate-300 hover:border-[#4C8DF6] hover:text-white"
+                      >
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        <span>Tab mới</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedPreview((prev) => !prev);
+                      }}
+                      title={expandedPreview ? "Thu nhỏ" : "Phóng to toàn màn hình"}
+                      className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white"
+                    >
+                      {expandedPreview ? (
+                        <Minimize2 className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>{expandedPreview ? "Thu nhỏ" : "Phóng to"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleCopyFile();
+                      }}
+                      title="Sao chép nội dung"
+                      className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white"
+                    >
+                      {copied ? (
+                        <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>{copied ? "Đã chép" : "Sao chép"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadFile}
+                      title="Tải tệp xuống"
+                      className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      <span>Tải</span>
+                    </button>
+                  </div>
                 </div>
-                <pre className="whitespace-pre-wrap font-mono text-xs text-slate-200">
-                  {selectedFile.content}
-                </pre>
+
+                <div className="flex-1 overflow-auto p-3">
+                  {previewMode === "preview" && isHtmlFile ? (
+                    <iframe
+                      title={selectedFile.path}
+                      sandbox="allow-scripts"
+                      srcDoc={selectedFile.content}
+                      className={`w-full rounded-lg border border-slate-700 bg-white ${
+                        expandedPreview ? "h-full min-h-[75vh]" : "h-[360px]"
+                      }`}
+                    />
+                  ) : previewMode === "preview" && isMdFile ? (
+                    <MarkdownPreview content={selectedFile.content} />
+                  ) : (
+                    <pre className="whitespace-pre-wrap font-mono text-xs text-slate-200">
+                      {selectedFile.content}
+                    </pre>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-800 bg-[#0F141B]/50 p-4 text-center text-xs text-slate-500">
@@ -294,6 +538,45 @@ export function TaskDetailModal({
             )}
           </div>
         </div>
+
+        {task.status === "done" && onFollowUp && (
+          <form
+            onSubmit={(e) => {
+              void handleSubmitFollowUp(e);
+            }}
+            className="mt-4 border-t border-slate-800 pt-3"
+          >
+            <label
+              htmlFor="task-followup-input"
+              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+            >
+              Yêu cầu chỉnh sửa tiếp (giao thẳng cho Coder)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="task-followup-input"
+                type="text"
+                value={followUpText}
+                onChange={(e) => {
+                  setFollowUpText(e.target.value);
+                }}
+                placeholder="Ví dụ: Đổi nút đăng nhập sang màu xanh lá và thêm chế độ tối..."
+                className="flex-1 rounded-xl border border-slate-700 bg-[#0F141B] px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-[#4C8DF6] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!followUpText.trim() || submittingFollowUp}
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4C8DF6] px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-[#6BA1FA] disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{submittingFollowUp ? "Đang gửi..." : "Chỉnh sửa tiếp"}</span>
+              </button>
+            </div>
+            {followUpError && (
+              <p className="mt-1.5 text-[11px] text-rose-400">{followUpError}</p>
+            )}
+          </form>
+        )}
       </div>
     </div>
   );

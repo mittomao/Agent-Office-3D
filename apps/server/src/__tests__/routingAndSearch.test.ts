@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveRoute } from "../queue/taskQueue.js";
-import { searchSafeText } from "../tools/workspaceSandbox.js";
+import {
+  listSafeFilesRecursive,
+  resolveUserWorkspaceRoot,
+  searchSafeText,
+} from "../tools/workspaceSandbox.js";
 
 describe("dynamic role routing & workspace search", () => {
   it("activates research when task contains search/research keywords", () => {
@@ -39,6 +43,30 @@ describe("dynamic role routing & workspace search", () => {
         line: 1,
         text: "Lumina Spa",
       });
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("lists nested files recursively while skipping .gitkeep", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agent-office-files-"));
+    try {
+      fs.writeFileSync(path.join(tmpRoot, ".gitkeep"), "", "utf8");
+      fs.mkdirSync(path.join(tmpRoot, "form"), { recursive: true });
+      fs.writeFileSync(path.join(tmpRoot, "form", "index.html"), "<h1>Login</h1>", "utf8");
+      fs.writeFileSync(path.join(tmpRoot, "report.md"), "# Report", "utf8");
+      const files = await listSafeFilesRecursive(tmpRoot);
+      expect(files).toEqual(["form/index.html", "report.md"]);
+
+      // Per-user workspace isolation: user-demo uses base root, other users get isolated subdir
+      const realTmpRoot = fs.realpathSync(tmpRoot);
+      expect(resolveUserWorkspaceRoot(tmpRoot, "user-demo")).toBe(realTmpRoot);
+      const userBRoot = resolveUserWorkspaceRoot(tmpRoot, "user-abc123");
+      expect(userBRoot).toBe(path.join(realTmpRoot, "users", "user-abc123"));
+      fs.writeFileSync(path.join(userBRoot, "private.md"), "# Private", "utf8");
+      expect(await listSafeFilesRecursive(userBRoot)).toEqual(["private.md"]);
+      // user-demo listing skips the "users" subfolder
+      expect(await listSafeFilesRecursive(tmpRoot)).toEqual(["form/index.html", "report.md"]);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

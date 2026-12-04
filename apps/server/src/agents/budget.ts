@@ -20,6 +20,17 @@ export class TaskCancelledError extends Error {
 const INPUT_COST_PER_1M = 0.15;
 const OUTPUT_COST_PER_1M = 0.6;
 
+function getModelRates(model?: string): { inputPer1M: number; outputPer1M: number } {
+  const lower = (model ?? "").toLowerCase();
+  if (lower.includes("lite")) {
+    return { inputPer1M: 0.075, outputPer1M: 0.3 };
+  }
+  if (lower.includes("pro") || lower.startsWith("gemini-4")) {
+    return { inputPer1M: 1.25, outputPer1M: 5.0 };
+  }
+  return { inputPer1M: INPUT_COST_PER_1M, outputPer1M: OUTPUT_COST_PER_1M };
+}
+
 export class TaskBudgetTracker {
   private tokenBudget: number;
   private readonly timeoutMs: number;
@@ -86,11 +97,16 @@ export class TaskBudgetTracker {
     }
   }
 
-  recordUsage(inputTokens: number, outputTokens: number): { tokensUsed: number; costUsd: number } {
+  recordUsage(
+    inputTokens: number,
+    outputTokens: number,
+    model?: string,
+  ): { tokensUsed: number; costUsd: number } {
+    const rates = getModelRates(model);
     this.tokensUsed += inputTokens + outputTokens;
     this.costUsd +=
-      (inputTokens / 1_000_000) * INPUT_COST_PER_1M +
-      (outputTokens / 1_000_000) * OUTPUT_COST_PER_1M;
+      (inputTokens / 1_000_000) * rates.inputPer1M +
+      (outputTokens / 1_000_000) * rates.outputPer1M;
 
     if (this.tokensUsed > this.tokenBudget) {
       throw new BudgetExceededError(this.tokensUsed, this.tokenBudget);
