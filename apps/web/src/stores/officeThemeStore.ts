@@ -2,10 +2,12 @@ import { create } from "zustand";
 
 export type LightingPreset = "sunset" | "night" | "day";
 export type FloorStyle = "walnut" | "oak" | "slate";
+export type QualityPreset = "low" | "medium" | "high";
 
 interface PersistedPrefs {
   lightingPreset: LightingPreset;
   floorStyle: FloorStyle;
+  qualityPreset: QualityPreset;
   showNeonRugs: boolean;
   soundEnabled: boolean;
 }
@@ -15,6 +17,7 @@ const STORAGE_KEY = "agent-office-prefs-v1";
 const DEFAULT_PREFS: PersistedPrefs = {
   lightingPreset: "sunset",
   floorStyle: "walnut",
+  qualityPreset: "high",
   showNeonRugs: true,
   soundEnabled: false,
 };
@@ -38,6 +41,12 @@ function loadPrefs(): PersistedPrefs {
         parsed.floorStyle === "slate"
           ? parsed.floorStyle
           : DEFAULT_PREFS.floorStyle,
+      qualityPreset:
+        parsed.qualityPreset === "low" ||
+        parsed.qualityPreset === "medium" ||
+        parsed.qualityPreset === "high"
+          ? parsed.qualityPreset
+          : DEFAULT_PREFS.qualityPreset,
       showNeonRugs:
         typeof parsed.showNeonRugs === "boolean"
           ? parsed.showNeonRugs
@@ -64,6 +73,7 @@ function savePrefs(prefs: PersistedPrefs): void {
 interface OfficeThemeState extends PersistedPrefs {
   setLightingPreset: (preset: LightingPreset) => void;
   setFloorStyle: (style: FloorStyle) => void;
+  setQualityPreset: (preset: QualityPreset) => void;
   toggleNeonRugs: () => void;
   toggleSound: () => void;
 }
@@ -79,6 +89,10 @@ export const useOfficeThemeStore = create<OfficeThemeState>((set, get) => ({
   setFloorStyle: (floorStyle) => {
     set({ floorStyle });
     savePrefs({ ...get(), floorStyle });
+  },
+  setQualityPreset: (qualityPreset) => {
+    set({ qualityPreset });
+    savePrefs({ ...get(), qualityPreset });
   },
   toggleNeonRugs: () => {
     const showNeonRugs = !get().showNeonRugs;

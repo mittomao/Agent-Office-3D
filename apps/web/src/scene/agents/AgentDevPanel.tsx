@@ -39,7 +39,7 @@ export function AgentDevPanel() {
         onClick={() => {
           setOpen(true);
         }}
-        className="fixed bottom-4 right-4 z-30 rounded-xl border border-slate-700 bg-[#1A212C]/90 px-3.5 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur transition hover:border-[#4C8DF6] hover:text-[#4C8DF6]"
+        className="fixed bottom-14 right-4 z-30 rounded-xl border border-slate-700 bg-[#1A212C]/90 px-3.5 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur transition hover:border-[#4C8DF6] hover:text-[#4C8DF6]"
       >
         Bảng điều khiển (D)
       </button>
@@ -51,7 +51,7 @@ export function AgentDevPanel() {
   };
 
   return (
-    <aside className="fixed bottom-4 right-4 z-30 w-80 rounded-xl border border-slate-700/90 bg-[#1A212C]/95 p-4 text-xs text-slate-100 shadow-2xl backdrop-blur">
+    <aside className="fixed bottom-14 right-4 z-30 w-80 rounded-xl border border-slate-700/90 bg-[#1A212C]/95 p-4 text-xs text-slate-100 shadow-2xl backdrop-blur">
       <div className="mb-3 flex items-center justify-between">
         <span className="font-semibold text-[#4C8DF6]">Điều khiển Robot (Phím D)</span>
         <button

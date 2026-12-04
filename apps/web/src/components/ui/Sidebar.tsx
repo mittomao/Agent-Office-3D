@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Box,
   Kanban,
   LogOut,
@@ -9,7 +10,7 @@ import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene
 import type { AuthUser } from "../../stores/authStore";
 import type { ConnectionStatus } from "../../stores/eventStore";
 
-export type ActiveTab = "office" | "tasks" | "logs";
+export type ActiveTab = "office" | "tasks" | "costs" | "logs";
 
 const STATUS_BADGE: Record<ConnectionStatus, { text: string; dot: string }> = {
   connecting: { text: "Đang kết nối", dot: "bg-[#F08A5D]" },
@@ -110,6 +111,21 @@ export function Sidebar({
         >
           <Kanban className="h-4 w-4" aria-hidden="true" />
           <span>Bảng công việc</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectTab("costs");
+          }}
+          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            activeTab === "costs"
+              ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
+              : "text-slate-300 hover:bg-[#0F141B]"
+          }`}
+        >
+          <BarChart3 className="h-4 w-4" aria-hidden="true" />
+          <span>Chi phí</span>
         </button>
 
         <button

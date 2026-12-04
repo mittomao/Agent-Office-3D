@@ -1,9 +1,13 @@
 import { GoogleGenAI, type Content, type FunctionCall } from "@google/genai";
 import type { AgentRole } from "@agent-office/protocol";
 import type { OfficeStore } from "../db/eventStore.js";
-import { needsToolApproval, requestToolApproval } from "../tools/approvalGate.js";
+import {
+  needsToolApproval,
+  requestApprovalDecision,
+  requestToolApproval,
+} from "../tools/approvalGate.js";
 import { executeSandboxedTool, TOOL_DECLARATIONS, type ToolName } from "../tools/registry.js";
-import type { TaskBudgetTracker } from "./budget.js";
+import { BudgetExceededError, type TaskBudgetTracker } from "./budget.js";
 import { AGENT_ROLES } from "./roles.js";
 
 export interface RunAgentTurnParams {
@@ -16,6 +20,64 @@ export interface RunAgentTurnParams {
   store: OfficeStore;
   budget: TaskBudgetTracker;
   maxSteps?: number;
+}
+
+async function assertOrExtendBudget(
+  taskId: string,
+  agentId: string,
+  store: OfficeStore,
+  budget: TaskBudgetTracker,
+): Promise<void> {
+  try {
+    budget.assertActive();
+  } catch (error) {
+    if (error instanceof BudgetExceededError) {
+      await promptAndExtendBudget(taskId, agentId, store, budget);
+      return;
+    }
+    throw error;
+  }
+}
+
+async function promptAndExtendBudget(
+  taskId: string,
+  agentId: string,
+  store: OfficeStore,
+  budget: TaskBudgetTracker,
+): Promise<void> {
+  budget.pauseTimeout();
+  await store.appendEvent(taskId, { type: "agent.state", agentId, state: "thinking" });
+  const snapshot = budget.getSnapshot();
+  const currentLimit = budget.getBudgetLimit();
+
+  const decision = await requestApprovalDecision({
+    taskId,
+    agentId,
+    tool: "token_budget",
+    summary: `Đã dùng ${snapshot.tokensUsed.toLocaleString("en-US")}/${currentLimit.toLocaleString("en-US")} tokens. Cấp thêm token để tiếp tục?`,
+    store,
+    timeoutMs: 120_000,
+  });
+
+  if (!decision.approved) {
+    throw new BudgetExceededError(snapshot.tokensUsed, currentLimit);
+  }
+
+  const newLimit = budget.extendBudget(decision.extraTokens ?? 20_000);
+  const taskRecord = await store.updateTask(taskId, { tokenBudget: newLimit });
+  if (taskRecord) {
+    await store.appendEvent(taskId, {
+      type: "task.update",
+      taskId,
+      title: taskRecord.title,
+      status: taskRecord.status,
+      priority: taskRecord.priority,
+      assigneeId: taskRecord.assigneeId ?? agentId,
+      tokensUsed: snapshot.tokensUsed,
+      tokenBudget: newLimit,
+    });
+  }
+  budget.resumeTimeout();
 }
 
 export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> {
@@ -44,7 +106,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
   let finalOutput = "";
 
   for (let step = 0; step < maxSteps; step += 1) {
-    budget.assertActive();
+    await assertOrExtendBudget(taskId, agentId, store, budget);
 
     const response = await ai.models.generateContent({
       model,
@@ -56,7 +118,21 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
     });
 
     const usage = response.usageMetadata;
-    const stats = budget.recordUsage(usage?.promptTokenCount ?? 0, usage?.candidatesTokenCount ?? 0);
+    let stats: { tokensUsed: number; costUsd: number };
+    try {
+      stats = budget.recordUsage(usage?.promptTokenCount ?? 0, usage?.candidatesTokenCount ?? 0);
+    } catch (error) {
+      if (error instanceof BudgetExceededError) {
+        stats = budget.getSnapshot();
+        await store.updateTask(taskId, {
+          tokensUsed: stats.tokensUsed,
+          costUsd: stats.costUsd,
+        });
+        await promptAndExtendBudget(taskId, agentId, store, budget);
+      } else {
+        throw error;
+      }
+    }
     await store.updateTask(taskId, {
       tokensUsed: stats.tokensUsed,
       costUsd: stats.costUsd,
@@ -106,7 +182,7 @@ async function executeCalls(
 ) {
   const parts = [];
   for (const call of calls) {
-    budget.assertActive();
+    await assertOrExtendBudget(taskId, agentId, store, budget);
     const toolName = call.name ?? "unknown";
     await store.appendEvent(taskId, {
       type: "tool.call",

@@ -38,8 +38,9 @@ export interface OfficeStore {
   getTask: (taskId: string) => Promise<TaskRecord | null>;
   updateTask: (
     taskId: string,
-    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "costUsd">>,
+    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "tokenBudget" | "costUsd">>,
   ) => Promise<TaskRecord | null>;
+  deleteTask: (taskId: string) => Promise<boolean>;
 }
 
 export class InMemoryOfficeStore implements OfficeStore {
@@ -111,7 +112,7 @@ export class InMemoryOfficeStore implements OfficeStore {
 
   updateTask(
     taskId: string,
-    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "costUsd">>,
+    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "tokenBudget" | "costUsd">>,
   ): Promise<TaskRecord | null> {
     const existing = this.tasks.get(taskId);
     if (!existing) return Promise.resolve(null);
@@ -122,6 +123,17 @@ export class InMemoryOfficeStore implements OfficeStore {
     };
     this.tasks.set(taskId, updated);
     return Promise.resolve(updated);
+  }
+
+  deleteTask(taskId: string): Promise<boolean> {
+    if (!this.tasks.has(taskId)) return Promise.resolve(false);
+    this.tasks.delete(taskId);
+    for (let i = this.events.length - 1; i >= 0; i -= 1) {
+      if (this.events[i]?.taskId === taskId) {
+        this.events.splice(i, 1);
+      }
+    }
+    return Promise.resolve(true);
   }
 }
 
@@ -237,7 +249,7 @@ export class PostgresOfficeStore implements OfficeStore {
 
   async updateTask(
     taskId: string,
-    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "costUsd">>,
+    patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "tokenBudget" | "costUsd">>,
   ): Promise<TaskRecord | null> {
     const [updated] = await this.db
       .update(tasksTable)
@@ -249,6 +261,15 @@ export class PostgresOfficeStore implements OfficeStore {
       .returning();
 
     return updated ? this.toTaskRecord(updated) : null;
+  }
+
+  async deleteTask(taskId: string): Promise<boolean> {
+    await this.db.delete(eventsTable).where(eq(eventsTable.taskId, taskId));
+    const deleted = await this.db
+      .delete(tasksTable)
+      .where(eq(tasksTable.id, taskId))
+      .returning({ id: tasksTable.id });
+    return deleted.length > 0;
   }
 
   private toTaskRecord(row: typeof tasksTable.$inferSelect): TaskRecord {

@@ -13,6 +13,8 @@ const EnvSchema = z.object({
   MAX_TOKENS_PER_TASK: z.coerce.number().int().positive().default(40000),
   TASK_TIMEOUT_MS: z.coerce.number().int().positive().default(120000),
   AUTH_SECRET: z.string().min(1).default("dev-only-office-secret"),
+  SANDBOX_MODE: z.enum(["local", "docker"]).default("local"),
+  SANDBOX_DOCKER_IMAGE: z.string().min(1).default("node:20-alpine"),
 });
 
 export interface ServerConfig {
@@ -27,6 +29,8 @@ export interface ServerConfig {
   maxTokensPerTask: number;
   taskTimeoutMs: number;
   authSecret: string;
+  sandboxMode: "local" | "docker";
+  sandboxDockerImage: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -43,5 +47,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     maxTokensPerTask: parsed.MAX_TOKENS_PER_TASK,
     taskTimeoutMs: parsed.TASK_TIMEOUT_MS,
     authSecret: parsed.AUTH_SECRET,
+    sandboxMode: parsed.SANDBOX_MODE,
+    sandboxDockerImage: parsed.SANDBOX_DOCKER_IMAGE,
   };
 }

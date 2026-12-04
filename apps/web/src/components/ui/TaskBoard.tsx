@@ -1,6 +1,7 @@
-import { AlertTriangle, Ban, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Ban, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
+import { RetryTaskModal, type RetryableTask } from "./RetryTaskModal";
 import { TaskDetailModal, type TaskDetailItem } from "./TaskDetailModal";
 
 interface ApiTask {
@@ -34,7 +35,9 @@ interface TaskBoardProps {
 export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: TaskBoardProps) {
   const [tasks, setTasks] = useState<ApiTask[]>([]);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
+  const [retryModalTask, setRetryModalTask] = useState<RetryableTask | null>(null);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const liveTasks = useEventStore((s) => s.tasks);
 
@@ -65,6 +68,36 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
       await loadTasks();
     } catch {
       setError("Không thể hủy tác vụ");
+    }
+  };
+
+  const handleRetryConfirm = async (taskId: string, extraTokens: number) => {
+    const res = await fetch(`/tasks/${taskId}/retry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ extraTokens }),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(data?.error ?? "Không thể thử lại tác vụ");
+    }
+    await loadTasks();
+  };
+
+  const handleDelete = async (taskId: string) => {
+    setDeletingId(taskId);
+    setError(null);
+    try {
+      const res = await fetch(`/tasks/${taskId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Không thể xóa tác vụ");
+      }
+      await loadTasks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể xóa tác vụ");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -203,6 +236,34 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
                           <span>Hủy tác vụ</span>
                         </button>
                       )}
+                      {task.status === "failed" && (
+                        <div className="mt-2 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRetryModalTask(task);
+                            }}
+                            className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                            <span>Thử lại</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === task.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDelete(task.id);
+                            }}
+                            aria-label="Xóa tác vụ thất bại"
+                            className="flex items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-950/70 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Xóa</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -218,6 +279,18 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
           setSelectedTask(null);
         }}
         onReplayStart={onReplayStart}
+        onRetry={() => {
+          if (selectedTask) setRetryModalTask(selectedTask);
+        }}
+        onDelete={handleDelete}
+      />
+
+      <RetryTaskModal
+        task={retryModalTask}
+        onClose={() => {
+          setRetryModalTask(null);
+        }}
+        onConfirm={handleRetryConfirm}
       />
     </section>
   );

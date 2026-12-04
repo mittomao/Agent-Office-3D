@@ -59,6 +59,7 @@ const LIGHTING_CONFIG: Record<
 function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const lightingPreset = useOfficeThemeStore((s) => s.lightingPreset);
+  const qualityPreset = useOfficeThemeStore((s) => s.qualityPreset);
   const showNeonRugs = useOfficeThemeStore((s) => s.showNeonRugs);
   const lightCfg = LIGHTING_CONFIG[lightingPreset];
 
@@ -148,15 +149,17 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
 
       {/* Architecture */}
       <Floor />
-      <ContactShadows
-        position={[0, 0.016, 0]}
-        opacity={0.45}
-        scale={22}
-        blur={1.8}
-        far={2.5}
-        resolution={512}
-        frames={1}
-      />
+      {qualityPreset !== "low" && (
+        <ContactShadows
+          position={[0, 0.016, 0]}
+          opacity={0.45}
+          scale={22}
+          blur={1.8}
+          far={2.5}
+          resolution={qualityPreset === "high" ? 512 : 256}
+          frames={1}
+        />
+      )}
       <BackWalls />
 
       {/* Rugs */}
@@ -205,23 +208,34 @@ function OfficeContents({ statsRef }: { statsRef: MutableRefObject<PerfStats> })
 
       {import.meta.env.DEV && <PerfTracker statsRef={statsRef} />}
 
-      <EffectComposer multisampling={0}>
-        <N8AO aoRadius={0.45} intensity={1.7} distanceFalloff={0.8} />
-        <Bloom mipmapBlur luminanceThreshold={0.9} intensity={0.65} />
-        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      </EffectComposer>
+      {qualityPreset === "high" && (
+        <EffectComposer multisampling={0}>
+          <N8AO aoRadius={0.45} intensity={1.7} distanceFalloff={0.8} />
+          <Bloom mipmapBlur luminanceThreshold={0.9} intensity={0.65} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        </EffectComposer>
+      )}
+      {qualityPreset === "medium" && (
+        <EffectComposer multisampling={0}>
+          <Bloom mipmapBlur luminanceThreshold={0.9} intensity={0.6} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        </EffectComposer>
+      )}
     </>
   );
 }
 
 export function OfficeScene() {
   const statsRef = useRef<PerfStats>({ fps: 0, drawCalls: 0, triangles: 0 });
+  const qualityPreset = useOfficeThemeStore((s) => s.qualityPreset);
+  const dprRange: [number, number] =
+    qualityPreset === "low" ? [1, 1] : qualityPreset === "medium" ? [1, 1.5] : [1, 2];
 
   return (
     <div className="relative h-full w-full">
       <Canvas
-        shadows
-        dpr={[1, 2]}
+        shadows={qualityPreset !== "low"}
+        dpr={dprRange}
         orthographic
         camera={{ position: [18, 14.5, 18], zoom: 44, near: 0.1, far: 120 }}
       >

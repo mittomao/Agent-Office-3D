@@ -72,19 +72,60 @@ export async function listSafeFiles(workspaceRoot: string, targetDir = "."): Pro
   return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
 }
 
+export interface SandboxRunOptions {
+  timeoutMs?: number;
+  mode?: "local" | "docker";
+  dockerImage?: string;
+}
+
+export function buildDockerSandboxArgs(
+  command: string,
+  args: readonly string[],
+  safeRoot: string,
+  dockerImage = "node:20-alpine",
+): string[] {
+  return [
+    "run",
+    "--rm",
+    "--network=none",
+    "--memory=256m",
+    "--cpus=0.5",
+    "--pids-limit=64",
+    "-v",
+    `${safeRoot}:/workspace`,
+    "-w",
+    "/workspace",
+    dockerImage,
+    command,
+    ...args,
+  ];
+}
+
 export async function runAllowlistedCommand(
   command: string,
   args: readonly string[],
   workspaceRoot: string,
-  timeoutMs = 15_000,
+  options: number | SandboxRunOptions = 15_000,
 ): Promise<{ stdout: string; stderr: string }> {
   const baseCmd = path.basename(command);
   if (!ALLOWED_COMMANDS.has(baseCmd)) {
     throw new SandboxViolationError(`Command not allowlisted: ${command}`);
   }
 
+  const opts: SandboxRunOptions =
+    typeof options === "number" ? { timeoutMs: options } : options;
+  const timeoutMs = opts.timeoutMs ?? 15_000;
+  const mode = opts.mode ?? (process.env.SANDBOX_MODE === "docker" ? "docker" : "local");
+  const dockerImage = opts.dockerImage ?? process.env.SANDBOX_DOCKER_IMAGE ?? "node:20-alpine";
+
   const safeRoot = ensureWorkspaceRoot(workspaceRoot);
-  const { stdout, stderr } = await execFileAsync(baseCmd, [...args], {
+  const execBin = mode === "docker" ? "docker" : baseCmd;
+  const execArgs =
+    mode === "docker"
+      ? buildDockerSandboxArgs(baseCmd, args, safeRoot, dockerImage)
+      : [...args];
+
+  const { stdout, stderr } = await execFileAsync(execBin, execArgs, {
     cwd: safeRoot,
     timeout: timeoutMs,
     maxBuffer: MAX_OUTPUT_BYTES,

@@ -9,7 +9,15 @@ import { MemoryStore } from "../db/memoryStore.js";
 export interface TaskOrchestrator {
   enqueueTask: (taskId: string) => Promise<void>;
   cancelTask: (taskId: string) => Promise<boolean>;
+  clearTaskCheckpoint: (taskId: string) => void;
   close: () => Promise<void>;
+}
+
+interface PipelineCheckpoint {
+  executiveBrief?: string;
+  plan?: string;
+  codeResult?: string;
+  reviewResult?: string;
 }
 
 interface TaskJobData {
@@ -22,17 +30,31 @@ export function createTaskOrchestrator(
   memoryStore?: MemoryStore,
 ): TaskOrchestrator {
   const activeBudgets = new Map<string, TaskBudgetTracker>();
+  const taskCheckpoints = new Map<string, PipelineCheckpoint>();
   const memory = memoryStore ?? new MemoryStore(null, config.mockMode ? "" : config.geminiApiKey);
 
   const runPipeline = async (taskId: string): Promise<void> => {
     const task = await store.getTask(taskId);
     if (!task) return;
 
-    const budget = new TaskBudgetTracker(task.tokenBudget, config.taskTimeoutMs);
+    const budget = new TaskBudgetTracker(task.tokenBudget, config.taskTimeoutMs, task.tokensUsed);
     activeBudgets.set(taskId, budget);
+    const checkpoint = taskCheckpoints.get(taskId) ?? {};
+    taskCheckpoints.set(taskId, checkpoint);
 
     try {
-      const leadAgent = task.priority === "important" ? "director" : "planner";
+      const leadAgent =
+        checkpoint.reviewResult !== undefined
+          ? task.priority === "important"
+            ? "director"
+            : "reviewer"
+          : checkpoint.codeResult !== undefined
+            ? "reviewer"
+            : checkpoint.plan !== undefined
+              ? "coder"
+              : task.priority === "important"
+                ? "director"
+                : "planner";
       await store.updateTask(taskId, { status: "running", assigneeId: leadAgent });
       await store.appendEvent(taskId, {
         type: "task.update",
@@ -41,7 +63,7 @@ export function createTaskOrchestrator(
         status: "running",
         priority: task.priority,
         assigneeId: leadAgent,
-        tokensUsed: 0,
+        tokensUsed: task.tokensUsed,
         tokenBudget: task.tokenBudget,
       });
 
@@ -92,8 +114,8 @@ export function createTaskOrchestrator(
         return;
       }
 
-      let executiveBrief = "";
-      if (task.priority === "important") {
+      let executiveBrief = checkpoint.executiveBrief ?? "";
+      if (task.priority === "important" && checkpoint.executiveBrief === undefined) {
         // Kickoff team meeting in the glass meeting room for important tasks
         for (const member of ["director", "planner", "research", "coder"] as const) {
           await store.appendEvent(taskId, {
@@ -118,6 +140,7 @@ export function createTaskOrchestrator(
           store,
           budget,
         });
+        checkpoint.executiveBrief = executiveBrief;
 
         for (const member of ["planner", "research", "coder"] as const) {
           await store.appendEvent(taskId, {
@@ -128,50 +151,76 @@ export function createTaskOrchestrator(
         }
       }
 
-      const relatedMemories = await memory.searchMemories(
-        `${task.title} ${task.description || ""}`,
-        3,
-      );
-      const memoryContext =
-        relatedMemories.length > 0
-          ? `\nRelevant past task memories:\n${relatedMemories.map((m) => `- [${m.taskId}] ${m.summary}`).join("\n")}`
-          : "";
+      let plan = checkpoint.plan;
+      if (plan === undefined) {
+        const relatedMemories = await memory.searchMemories(
+          `${task.title} ${task.description || ""}`,
+          3,
+        );
+        const memoryContext =
+          relatedMemories.length > 0
+            ? `\nRelevant past task memories:\n${relatedMemories.map((m) => `- [${m.taskId}] ${m.summary}`).join("\n")}`
+            : "";
 
-      await store.updateTask(taskId, { assigneeId: "planner" });
-      const plan = await runAgentTurn({
-        taskId,
-        role: "planner",
-        prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}${memoryContext}\nCreate a concise plan.`,
-        apiKey: config.geminiApiKey,
-        model: config.geminiModel,
-        workspaceRoot: config.workspaceRoot,
-        store,
-        budget,
-      });
+        await store.updateTask(taskId, { assigneeId: "planner" });
+        plan = await runAgentTurn({
+          taskId,
+          role: "planner",
+          prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}${memoryContext}\nCreate a concise plan.`,
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          workspaceRoot: config.workspaceRoot,
+          store,
+          budget,
+        });
+        checkpoint.plan = plan;
+      }
 
-      await store.updateTask(taskId, { assigneeId: "coder" });
-      const codeResult = await runAgentTurn({
-        taskId,
-        role: "coder",
-        prompt: `Implement this plan for task "${task.title}":\n${plan}`,
-        apiKey: config.geminiApiKey,
-        model: config.geminiModel,
-        workspaceRoot: config.workspaceRoot,
-        store,
-        budget,
-      });
+      let codeResult = checkpoint.codeResult;
+      if (codeResult === undefined) {
+        await store.updateTask(taskId, { assigneeId: "coder" });
+        if (task.tokensUsed > 0) {
+          await store.appendEvent(taskId, {
+            type: "agent.say",
+            agentId: "coder",
+            text: "Tiếp tục thực hiện từ bước Coder với kế hoạch đã có.",
+          });
+        }
+        codeResult = await runAgentTurn({
+          taskId,
+          role: "coder",
+          prompt: `Implement this plan for task "${task.title}":\n${plan}`,
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          workspaceRoot: config.workspaceRoot,
+          store,
+          budget,
+        });
+        checkpoint.codeResult = codeResult;
+      }
 
-      await store.updateTask(taskId, { assigneeId: "reviewer" });
-      const reviewResult = await runAgentTurn({
-        taskId,
-        role: "reviewer",
-        prompt: `Review the work done for task "${task.title}":\n${codeResult}`,
-        apiKey: config.geminiApiKey,
-        model: config.geminiModel,
-        workspaceRoot: config.workspaceRoot,
-        store,
-        budget,
-      });
+      let reviewResult = checkpoint.reviewResult;
+      if (reviewResult === undefined) {
+        await store.updateTask(taskId, { assigneeId: "reviewer" });
+        if (task.tokensUsed > 0 && checkpoint.codeResult !== undefined) {
+          await store.appendEvent(taskId, {
+            type: "agent.say",
+            agentId: "reviewer",
+            text: "Tiếp tục kiểm tra kết quả từ bước Reviewer.",
+          });
+        }
+        reviewResult = await runAgentTurn({
+          taskId,
+          role: "reviewer",
+          prompt: `Review the work done for task "${task.title}":\n${codeResult}`,
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          workspaceRoot: config.workspaceRoot,
+          store,
+          budget,
+        });
+        checkpoint.reviewResult = reviewResult;
+      }
 
       let finalOwner = "reviewer";
       if (task.priority === "important") {
@@ -189,7 +238,11 @@ export function createTaskOrchestrator(
         });
       }
 
-      await store.updateTask(taskId, { status: "done" });
+      taskCheckpoints.delete(taskId);
+      await store.updateTask(taskId, {
+        status: "done",
+        tokensUsed: budget.getSnapshot().tokensUsed,
+      });
       await memory.saveMemory(
         taskId,
         finalOwner,
@@ -206,13 +259,14 @@ export function createTaskOrchestrator(
         tokenBudget: task.tokenBudget,
       });
     } catch (error) {
-      await store.updateTask(taskId, { status: "failed" });
+      const usedTokens = budget.getSnapshot().tokensUsed;
+      await store.updateTask(taskId, { status: "failed", tokensUsed: usedTokens });
       await store.appendEvent(taskId, {
         type: "task.update",
         taskId,
         title: task.title,
         status: "failed",
-        tokensUsed: budget.getSnapshot().tokensUsed,
+        tokensUsed: usedTokens,
         tokenBudget: task.tokenBudget,
       });
       await store.appendEvent(taskId, {
@@ -248,6 +302,9 @@ export function createTaskOrchestrator(
           status: "failed",
         });
         return true;
+      },
+      clearTaskCheckpoint: (taskId) => {
+        taskCheckpoints.delete(taskId);
       },
       close: () => Promise.resolve(),
     };
@@ -287,6 +344,9 @@ export function createTaskOrchestrator(
         status: "failed",
       });
       return true;
+    },
+    clearTaskCheckpoint: (taskId) => {
+      taskCheckpoints.delete(taskId);
     },
     close: async () => {
       await worker.close();

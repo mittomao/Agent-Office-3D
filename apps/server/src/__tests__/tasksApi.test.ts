@@ -51,4 +51,65 @@ describe("tasks & agents REST API (mock mode)", () => {
 
     await app.closeAll();
   });
+
+  it("retries a failed task and rejects retrying non-failed or missing tasks", async () => {
+    const config = loadConfig({ MOCK: "1" });
+    const app = await buildServer(config);
+
+    const createRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks",
+      payload: { title: "Tác vụ cần thử lại" },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const { task } = createRes.json<{ task: { id: string } }>();
+
+    // Wait briefly for mock pipeline to finish ("done")
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const notFailedRes = await app.fastify.inject({
+      method: "POST",
+      url: `/tasks/${task.id}/retry`,
+    });
+    expect(notFailedRes.statusCode).toBe(400);
+
+    // Mark task as failed in store, then retry with extraTokens
+    await app.store.updateTask(task.id, { status: "failed", tokensUsed: 30_500 });
+    const retryRes = await app.fastify.inject({
+      method: "POST",
+      url: `/tasks/${task.id}/retry`,
+      payload: { extraTokens: 20_000 },
+    });
+    expect(retryRes.statusCode).toBe(200);
+    const retryBody = retryRes.json<{
+      ok: boolean;
+      task: { status: string; tokensUsed: number; tokenBudget: number };
+    }>();
+    expect(retryBody.ok).toBe(true);
+    expect(retryBody.task.status).toBe("todo");
+    expect(retryBody.task.tokensUsed).toBe(30_500);
+    expect(retryBody.task.tokenBudget).toBe(60_000);
+
+    const missingRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks/non-existent-id/retry",
+    });
+    expect(missingRes.statusCode).toBe(404);
+
+    // Wait briefly for mock pipeline to finish, then delete task
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const deleteRes = await app.fastify.inject({
+      method: "DELETE",
+      url: `/tasks/${task.id}`,
+    });
+    expect(deleteRes.statusCode).toBe(200);
+
+    const deleteMissingRes = await app.fastify.inject({
+      method: "DELETE",
+      url: `/tasks/${task.id}`,
+    });
+    expect(deleteMissingRes.statusCode).toBe(404);
+
+    await app.closeAll();
+  });
 });

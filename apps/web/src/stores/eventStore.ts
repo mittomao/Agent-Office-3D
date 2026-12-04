@@ -27,6 +27,7 @@ interface EventStoreState {
   setStatus: (status: ConnectionStatus) => void;
   setApiTasks: (tasks: ApiTaskSummary[]) => void;
   addEvent: (envelope: EventEnvelope) => void;
+  dismissApproval: (approvalId: string) => void;
   incrementInvalid: () => void;
   clearEvents: () => void;
 }
@@ -90,6 +91,11 @@ export const useEventStore = create<EventStoreState>((set) => ({
   },
   incrementInvalid: () => {
     set((state) => ({ invalidCount: state.invalidCount + 1 }));
+  },
+  dismissApproval: (approvalId) => {
+    set((state) => ({
+      pendingApprovals: state.pendingApprovals.filter((a) => a.approvalId !== approvalId),
+    }));
   },
   clearEvents: () => {
     set({

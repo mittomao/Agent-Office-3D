@@ -1,7 +1,12 @@
 export class BudgetExceededError extends Error {
+  readonly tokensUsed: number;
+  readonly tokenBudget: number;
+
   constructor(tokensUsed: number, tokenBudget: number) {
     super(`Token budget exceeded: ${String(tokensUsed)}/${String(tokenBudget)}`);
     this.name = "BudgetExceededError";
+    this.tokensUsed = tokensUsed;
+    this.tokenBudget = tokenBudget;
   }
 }
 
@@ -16,30 +21,59 @@ const INPUT_COST_PER_1M = 0.15;
 const OUTPUT_COST_PER_1M = 0.6;
 
 export class TaskBudgetTracker {
-  private readonly tokenBudget: number;
+  private tokenBudget: number;
+  private readonly timeoutMs: number;
   private tokensUsed = 0;
   private costUsd = 0;
   private readonly controller: AbortController;
-  private readonly timer: ReturnType<typeof setTimeout>;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(tokenBudget: number, timeoutMs: number) {
+  constructor(tokenBudget: number, timeoutMs: number, initialTokensUsed = 0) {
     this.tokenBudget = tokenBudget;
+    this.timeoutMs = timeoutMs;
+    this.tokensUsed = Math.max(0, initialTokensUsed);
     this.controller = new AbortController();
-    this.timer = setTimeout(() => {
-      this.controller.abort(new TaskCancelledError(`Task exceeded timeout (${String(timeoutMs)}ms)`));
-    }, timeoutMs);
+    this.resumeTimeout();
   }
 
   get signal(): AbortSignal {
     return this.controller.signal;
   }
 
+  getBudgetLimit(): number {
+    return this.tokenBudget;
+  }
+
+  extendBudget(extraTokens: number): number {
+    const safeExtra = Math.max(1000, Math.round(extraTokens));
+    this.tokenBudget = Math.max(this.tokenBudget, this.tokensUsed) + safeExtra;
+    return this.tokenBudget;
+  }
+
+  pauseTimeout(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  resumeTimeout(): void {
+    this.pauseTimeout();
+    if (this.controller.signal.aborted) return;
+    this.timer = setTimeout(() => {
+      this.controller.abort(
+        new TaskCancelledError(`Task exceeded timeout (${String(this.timeoutMs)}ms)`),
+      );
+    }, this.timeoutMs);
+  }
+
   cancel(reason?: string): void {
+    this.pauseTimeout();
     this.controller.abort(new TaskCancelledError(reason));
   }
 
   dispose(): void {
-    clearTimeout(this.timer);
+    this.pauseTimeout();
   }
 
   assertActive(): void {

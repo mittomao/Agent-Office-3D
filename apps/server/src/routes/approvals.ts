@@ -4,6 +4,7 @@ import { resolveToolApproval } from "../tools/approvalGate.js";
 
 const RespondSchema = z.object({
   approved: z.boolean(),
+  extraTokens: z.number().int().min(1000).max(200_000).optional(),
 });
 
 export function registerApprovalRoutes(fastify: FastifyInstance): void {
@@ -14,11 +15,16 @@ export function registerApprovalRoutes(fastify: FastifyInstance): void {
       return reply.code(400).send({ error: "Dữ liệu phản hồi không hợp lệ" });
     }
 
-    const found = resolveToolApproval(id, parsed.data.approved);
+    const found = resolveToolApproval(id, parsed.data.approved, parsed.data.extraTokens);
     if (!found) {
       return reply.code(404).send({ error: "Yêu cầu phê duyệt không tồn tại hoặc đã hết hạn" });
     }
 
-    return { ok: true, approvalId: id, approved: parsed.data.approved };
+    return {
+      ok: true,
+      approvalId: id,
+      approved: parsed.data.approved,
+      extraTokens: parsed.data.extraTokens,
+    };
   });
 }

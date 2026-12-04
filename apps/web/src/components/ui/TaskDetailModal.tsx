@@ -1,5 +1,5 @@
 import type { EventEnvelope } from "@agent-office/protocol";
-import { FileText, MessageSquare, Play, Wrench, X } from "lucide-react";
+import { FileText, MessageSquare, Play, RotateCcw, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useReplayStore } from "../../stores/replayStore";
 
@@ -17,9 +17,17 @@ interface TaskDetailModalProps {
   task: TaskDetailItem | null;
   onClose: () => void;
   onReplayStart?: () => void;
+  onRetry?: (taskId: string) => Promise<void> | void;
+  onDelete?: (taskId: string) => Promise<void> | void;
 }
 
-export function TaskDetailModal({ task, onClose, onReplayStart }: TaskDetailModalProps) {
+export function TaskDetailModal({
+  task,
+  onClose,
+  onReplayStart,
+  onRetry,
+  onDelete,
+}: TaskDetailModalProps) {
   const [events, setEvents] = useState<EventEnvelope[]>([]);
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
@@ -100,6 +108,34 @@ export function TaskDetailModal({ task, onClose, onReplayStart }: TaskDetailModa
           </div>
 
           <div className="flex items-center gap-2">
+            {task.status === "failed" && onRetry && (
+              <button
+                type="button"
+                onClick={() => {
+                  void Promise.resolve(onRetry(task.id)).then(() => {
+                    onClose();
+                  });
+                }}
+                className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Thử lại</span>
+              </button>
+            )}
+            {task.status === "failed" && onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  void Promise.resolve(onDelete(task.id)).then(() => {
+                    onClose();
+                  });
+                }}
+                className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-950/70"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Xóa</span>
+              </button>
+            )}
             {events.length > 0 && (
               <button
                 type="button"

@@ -12,6 +12,7 @@ import {
 } from "./db/eventStore.js";
 import { MemoryStore } from "./db/memoryStore.js";
 import { MockEventRunner } from "./mock/runner.js";
+import { registerRateLimiting } from "./middleware/rateLimit.js";
 import { createInMemoryPubSub, createRedisPubSub, type EventPubSub } from "./queue/pubsub.js";
 import { createTaskOrchestrator, type TaskOrchestrator } from "./queue/taskQueue.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
@@ -39,6 +40,7 @@ const WsQuerySchema = z.object({
 export async function buildServer(config: ServerConfig): Promise<AppServer> {
   const fastify = Fastify({ logger: true });
   await fastify.register(websocket);
+  registerRateLimiting(fastify);
 
   const clients = new Set<WsClient>();
   let dbConn: DbConnection | null = null;

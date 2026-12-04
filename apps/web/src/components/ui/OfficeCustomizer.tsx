@@ -4,6 +4,7 @@ import {
   useOfficeThemeStore,
   type FloorStyle,
   type LightingPreset,
+  type QualityPreset,
 } from "../../stores/officeThemeStore";
 import { playUiClick } from "../../utils/soundEffects";
 
@@ -19,14 +20,22 @@ const FLOOR_OPTIONS: readonly { id: FloorStyle; label: string }[] = [
   { id: "slate", label: "Đá xám" },
 ];
 
+const QUALITY_OPTIONS: readonly { id: QualityPreset; label: string }[] = [
+  { id: "low", label: "Thấp" },
+  { id: "medium", label: "Trung bình" },
+  { id: "high", label: "Cao" },
+];
+
 export function OfficeCustomizer() {
   const [open, setOpen] = useState(false);
   const lightingPreset = useOfficeThemeStore((s) => s.lightingPreset);
   const floorStyle = useOfficeThemeStore((s) => s.floorStyle);
+  const qualityPreset = useOfficeThemeStore((s) => s.qualityPreset);
   const showNeonRugs = useOfficeThemeStore((s) => s.showNeonRugs);
   const soundEnabled = useOfficeThemeStore((s) => s.soundEnabled);
   const setLightingPreset = useOfficeThemeStore((s) => s.setLightingPreset);
   const setFloorStyle = useOfficeThemeStore((s) => s.setFloorStyle);
+  const setQualityPreset = useOfficeThemeStore((s) => s.setQualityPreset);
   const toggleNeonRugs = useOfficeThemeStore((s) => s.toggleNeonRugs);
   const toggleSound = useOfficeThemeStore((s) => s.toggleSound);
 
@@ -119,6 +128,29 @@ export function OfficeCustomizer() {
                   className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
                     floorStyle === opt.id
                       ? "border-[#5BD68A] bg-[#5BD68A]/20 text-[#5BD68A]"
+                      : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mb-3">
+            <div className="mb-1.5 text-[11px] font-semibold text-slate-400">Chất lượng đồ họa 3D</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {QUALITY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setQualityPreset(opt.id);
+                    playUiClick();
+                  }}
+                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                    qualityPreset === opt.id
+                      ? "border-[#F59E0B] bg-[#F59E0B]/20 text-[#F59E0B]"
                       : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-500"
                   }`}
                 >

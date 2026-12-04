@@ -3,8 +3,13 @@ import fs from "node:fs";
 import type { OfficeStore } from "../db/eventStore.js";
 import { resolveSafePath } from "./workspaceSandbox.js";
 
+export interface ApprovalDecision {
+  approved: boolean;
+  extraTokens?: number;
+}
+
 interface PendingEntry {
-  resolve: (approved: boolean) => void;
+  resolve: (decision: ApprovalDecision) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -43,14 +48,14 @@ export function needsToolApproval(
   return { required: false };
 }
 
-export async function requestToolApproval(params: {
+export async function requestApprovalDecision(params: {
   taskId: string;
   agentId: string;
   tool: string;
   summary: string;
   store: OfficeStore;
   timeoutMs?: number;
-}): Promise<boolean> {
+}): Promise<ApprovalDecision> {
   const { taskId, agentId, tool, summary, store, timeoutMs = 60_000 } = params;
   const approvalId = `apr-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -63,10 +68,10 @@ export async function requestToolApproval(params: {
     status: "pending",
   });
 
-  const approved = await new Promise<boolean>((resolve) => {
+  const decision = await new Promise<ApprovalDecision>((resolve) => {
     const timer = setTimeout(() => {
       if (pendingApprovals.delete(approvalId)) {
-        resolve(false);
+        resolve({ approved: false });
       }
     }, timeoutMs);
 
@@ -79,17 +84,33 @@ export async function requestToolApproval(params: {
     agentId,
     tool,
     summary,
-    status: approved ? "approved" : "denied",
+    status: decision.approved ? "approved" : "denied",
   });
 
-  return approved;
+  return decision;
 }
 
-export function resolveToolApproval(approvalId: string, approved: boolean): boolean {
+export async function requestToolApproval(params: {
+  taskId: string;
+  agentId: string;
+  tool: string;
+  summary: string;
+  store: OfficeStore;
+  timeoutMs?: number;
+}): Promise<boolean> {
+  const decision = await requestApprovalDecision(params);
+  return decision.approved;
+}
+
+export function resolveToolApproval(
+  approvalId: string,
+  approved: boolean,
+  extraTokens?: number,
+): boolean {
   const entry = pendingApprovals.get(approvalId);
   if (!entry) return false;
   clearTimeout(entry.timer);
   pendingApprovals.delete(approvalId);
-  entry.resolve(approved);
+  entry.resolve({ approved, extraTokens });
   return true;
 }

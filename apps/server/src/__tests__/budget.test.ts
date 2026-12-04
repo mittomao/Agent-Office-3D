@@ -24,4 +24,22 @@ describe("TaskBudgetTracker", () => {
     }).toThrow(TaskCancelledError);
     tracker.dispose();
   });
+
+  it("extends tokenBudget and allows continuing after BudgetExceededError", () => {
+    const tracker = new TaskBudgetTracker(1000, 10_000);
+    expect(() => tracker.recordUsage(800, 400)).toThrow(BudgetExceededError);
+    expect(tracker.getSnapshot().tokensUsed).toBe(1200);
+
+    tracker.pauseTimeout();
+    const newLimit = tracker.extendBudget(20_000);
+    expect(newLimit).toBe(21_200);
+    tracker.resumeTimeout();
+
+    expect(() => {
+      tracker.assertActive();
+    }).not.toThrow();
+    const next = tracker.recordUsage(500, 500);
+    expect(next.tokensUsed).toBe(2200);
+    tracker.dispose();
+  });
 });

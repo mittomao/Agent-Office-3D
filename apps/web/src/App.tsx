@@ -4,6 +4,7 @@ import { AuthScreen } from "./components/auth/AuthScreen";
 import { EventDebugList } from "./components/EventDebugList";
 import { AgentDetailPanel } from "./components/ui/AgentDetailPanel";
 import { ApprovalBanner } from "./components/ui/ApprovalBanner";
+import { CostDashboard } from "./components/ui/CostDashboard";
 import { MobileOfficeView } from "./components/ui/MobileOfficeView";
 import { NewTaskModal } from "./components/ui/NewTaskModal";
 import { OfficeCustomizer } from "./components/ui/OfficeCustomizer";
@@ -109,6 +110,8 @@ function AuthenticatedWorkspace() {
                 }}
               />
             )}
+
+            {activeTab === "costs" && <CostDashboard />}
 
             {activeTab === "logs" && (
               <section className="flex h-full flex-col p-6">

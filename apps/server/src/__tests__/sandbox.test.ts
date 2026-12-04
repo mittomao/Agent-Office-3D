@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  buildDockerSandboxArgs,
   listSafeFiles,
   resolveSafePath,
   runAllowlistedCommand,
@@ -50,5 +51,14 @@ describe("workspaceSandbox", () => {
     await expect(runAllowlistedCommand("curl", ["https://example.com"], root)).rejects.toThrow(
       SandboxViolationError,
     );
+  });
+
+  it("builds isolated Docker container args with network disabled and resource caps", () => {
+    const args = buildDockerSandboxArgs("node", ["-v"], "/tmp/ws", "node:20-alpine");
+    expect(args).toContain("--network=none");
+    expect(args).toContain("--memory=256m");
+    expect(args).toContain("--cpus=0.5");
+    expect(args).toContain("/tmp/ws:/workspace");
+    expect(args.slice(-2)).toEqual(["node", "-v"]);
   });
 });

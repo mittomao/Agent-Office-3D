@@ -22,6 +22,12 @@ const TaskParamsSchema = z.object({
   id: z.string().min(1),
 });
 
+const RetryTaskBodySchema = z
+  .object({
+    extraTokens: z.number().int().min(1000).max(200_000).optional(),
+  })
+  .optional();
+
 export function registerTaskRoutes(
   fastify: FastifyInstance,
   config: ServerConfig,
@@ -82,6 +88,68 @@ export function registerTaskRoutes(
     if (!cancelled) {
       return reply.code(404).send({ error: "Không tìm thấy tác vụ đang chạy" });
     }
+    return { ok: true };
+  });
+
+  fastify.post("/tasks/:id/retry", async (request, reply) => {
+    const parsed = TaskParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "ID tác vụ không hợp lệ" });
+    }
+
+    const bodyParsed = RetryTaskBodySchema.safeParse(request.body);
+    if (!bodyParsed.success) {
+      return reply.code(400).send({ error: "Dữ liệu thử lại không hợp lệ" });
+    }
+
+    const task = await store.getTask(parsed.data.id);
+    if (!task) {
+      return reply.code(404).send({ error: "Không tìm thấy tác vụ" });
+    }
+    if (task.status !== "failed") {
+      return reply.code(400).send({ error: "Chỉ có thể thử lại tác vụ đã thất bại" });
+    }
+
+    const extraTokens = bodyParsed.data?.extraTokens;
+    const nextBudget = extraTokens
+      ? Math.max(task.tokenBudget, task.tokensUsed) + extraTokens
+      : task.tokenBudget;
+    const updated = await store.updateTask(task.id, {
+      status: "todo",
+      tokenBudget: nextBudget,
+    });
+
+    await store.appendEvent(task.id, {
+      type: "task.update",
+      taskId: task.id,
+      title: task.title,
+      status: "todo",
+      priority: task.priority,
+      assigneeId: task.assigneeId ?? undefined,
+      tokensUsed: task.tokensUsed,
+      tokenBudget: nextBudget,
+    });
+
+    await orchestrator.enqueueTask(task.id);
+    return { ok: true, task: updated };
+  });
+
+  fastify.delete("/tasks/:id", async (request, reply) => {
+    const parsed = TaskParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "ID tác vụ không hợp lệ" });
+    }
+
+    const task = await store.getTask(parsed.data.id);
+    if (!task) {
+      return reply.code(404).send({ error: "Không tìm thấy tác vụ" });
+    }
+    if (task.status === "running") {
+      return reply.code(400).send({ error: "Không thể xóa tác vụ đang chạy" });
+    }
+
+    orchestrator.clearTaskCheckpoint(task.id);
+    await store.deleteTask(task.id);
     return { ok: true };
   });
 
