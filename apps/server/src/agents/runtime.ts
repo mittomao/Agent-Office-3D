@@ -80,6 +80,52 @@ async function promptAndExtendBudget(
   budget.resumeTimeout();
 }
 
+async function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
+function isTransientGeminiError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    msg.includes("503") ||
+    msg.includes("429") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("high demand") ||
+    msg.includes("RESOURCE_EXHAUSTED")
+  );
+}
+
+async function generateContentWithRetry(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
+  signal: AbortSignal,
+) {
+  const delays = [1500, 3000, 6000];
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (error) {
+      const delay = delays[attempt];
+      if (delay === undefined || signal.aborted || !isTransientGeminiError(error)) {
+        throw error;
+      }
+      await sleepWithAbort(delay, signal);
+    }
+  }
+  return ai.models.generateContent(params);
+}
+
 export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> {
   const {
     taskId,
@@ -108,14 +154,18 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
   for (let step = 0; step < maxSteps; step += 1) {
     await assertOrExtendBudget(taskId, agentId, store, budget);
 
-    const response = await ai.models.generateContent({
-      model,
-      contents,
-      config: {
-        systemInstruction: roleDef.systemPrompt,
-        tools: [{ functionDeclarations }],
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        model,
+        contents,
+        config: {
+          systemInstruction: roleDef.systemPrompt,
+          tools: [{ functionDeclarations }],
+        },
       },
-    });
+      budget.signal,
+    );
 
     const usage = response.usageMetadata;
     let stats: { tokensUsed: number; costUsd: number };
@@ -145,8 +195,17 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
 
     const calls = response.functionCalls;
     if (!calls || calls.length === 0) {
-      finalOutput = response.text?.trim() ?? "Đã hoàn tất xử lý.";
-      break;
+      const text = response.text?.trim();
+      if (text) {
+        finalOutput = text;
+        break;
+      }
+      // If model returned neither tool calls nor text, ask it explicitly to provide a text answer
+      contents.push({
+        role: "user",
+        parts: [{ text: "Vui lòng tổng hợp và trả lời kết quả bằng văn bản rõ ràng." }],
+      });
+      continue;
     }
 
     await store.appendEvent(taskId, { type: "agent.state", agentId, state: "working" });
@@ -158,9 +217,41 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
       workspaceRoot,
       store,
       budget,
+      apiKey,
+      model,
     );
     contents.push({ role: "user", parts: responseParts });
     await store.appendEvent(taskId, { type: "agent.state", agentId, state: "thinking" });
+  }
+
+  if (!finalOutput) {
+    await assertOrExtendBudget(taskId, agentId, store, budget);
+    contents.push({
+      role: "user",
+      parts: [{ text: "Hãy tổng hợp ngắn gọn toàn bộ kết quả đã thu thập được cho đến lúc này." }],
+    });
+    const summaryRes = await generateContentWithRetry(
+      ai,
+      {
+        model,
+        contents,
+        config: { systemInstruction: roleDef.systemPrompt },
+      },
+      budget.signal,
+    );
+    const summaryUsage = summaryRes.usageMetadata;
+    if (summaryUsage) {
+      try {
+        const stats = budget.recordUsage(
+          summaryUsage.promptTokenCount ?? 0,
+          summaryUsage.candidatesTokenCount ?? 0,
+        );
+        await store.updateTask(taskId, { tokensUsed: stats.tokensUsed, costUsd: stats.costUsd });
+      } catch {
+        // Ignore budget error on final summary
+      }
+    }
+    finalOutput = summaryRes.text?.trim() ?? "";
   }
 
   const fullText = (finalOutput || "Đã hoàn tất phần việc được giao.").slice(0, 2000);
@@ -179,8 +270,26 @@ async function executeCalls(
   workspaceRoot: string,
   store: OfficeStore,
   budget: TaskBudgetTracker,
+  apiKey: string,
+  model: string,
 ) {
   const parts = [];
+  const toolOptions = {
+    apiKey,
+    model,
+    onTokenUsage: (promptTokens: number, candidateTokens: number) => {
+      try {
+        const stats = budget.recordUsage(promptTokens, candidateTokens);
+        void store.updateTask(taskId, {
+          tokensUsed: stats.tokensUsed,
+          costUsd: stats.costUsd,
+        });
+      } catch {
+        // Budget exceeded will be caught and prompted on the next assertOrExtendBudget check
+      }
+    },
+  };
+
   for (const call of calls) {
     await assertOrExtendBudget(taskId, agentId, store, budget);
     const toolName = call.name ?? "unknown";
@@ -211,10 +320,22 @@ async function executeCalls(
           result = { error: "Người dùng đã từ chối thao tác này." };
         } else {
           await store.appendEvent(taskId, { type: "agent.state", agentId, state: "working" });
-          result = await executeSandboxedTool(toolName, call.args, allowedTools, workspaceRoot);
+          result = await executeSandboxedTool(
+            toolName,
+            call.args,
+            allowedTools,
+            workspaceRoot,
+            toolOptions,
+          );
         }
       } else {
-        result = await executeSandboxedTool(toolName, call.args, allowedTools, workspaceRoot);
+        result = await executeSandboxedTool(
+          toolName,
+          call.args,
+          allowedTools,
+          workspaceRoot,
+          toolOptions,
+        );
       }
     } catch (error) {
       result = { error: error instanceof Error ? error.message : String(error) };

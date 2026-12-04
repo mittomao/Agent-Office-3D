@@ -137,3 +137,61 @@ export async function runAllowlistedCommand(
     stderr: stderr.slice(0, MAX_OUTPUT_BYTES),
   };
 }
+
+export interface TextSearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
+const SKIP_SEARCH_DIRS = new Set(["node_modules", ".git", "dist", ".turbo"]);
+
+export async function searchSafeText(
+  workspaceRoot: string,
+  query: string,
+  relativeDir = ".",
+  maxMatches = 30,
+): Promise<TextSearchMatch[]> {
+  const safeRoot = ensureWorkspaceRoot(workspaceRoot);
+  const startDir = resolveSafePath(safeRoot, relativeDir);
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+
+  const matches: TextSearchMatch[] = [];
+
+  const walk = async (dirPath: string): Promise<void> => {
+    if (matches.length >= maxMatches) return;
+    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    for (const entry of entries) {
+      if (matches.length >= maxMatches) break;
+      if (SKIP_SEARCH_DIRS.has(entry.name)) continue;
+      const fullPath = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          const stat = await fs.promises.stat(fullPath);
+          if (stat.size > 512 * 1024) continue;
+          const content = await fs.promises.readFile(fullPath, "utf8");
+          const lines = content.split("\n");
+          for (let i = 0; i < lines.length; i += 1) {
+            const lineText = lines[i] ?? "";
+            if (lineText.toLowerCase().includes(needle)) {
+              matches.push({
+                path: path.relative(safeRoot, fullPath),
+                line: i + 1,
+                text: lineText.trim().slice(0, 200),
+              });
+              if (matches.length >= maxMatches) break;
+            }
+          }
+        } catch {
+          // Ignore binary or unreadable files
+        }
+      }
+    }
+  };
+
+  await walk(startDir);
+  return matches;
+}

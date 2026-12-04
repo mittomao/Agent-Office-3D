@@ -13,20 +13,56 @@ export interface TaskOrchestrator {
   close: () => Promise<void>;
 }
 
+export interface TaskRoute {
+  needResearch: boolean;
+  needCoder: boolean;
+  needReviewer: boolean;
+}
+
 interface PipelineCheckpoint {
   executiveBrief?: string;
   plan?: string;
+  route?: TaskRoute;
+  researchResult?: string;
   codeResult?: string;
   reviewResult?: string;
 }
 
+const SEARCH_KEYWORDS_RE =
+  /\b(search|research|lookup|find|investigate|compare|trend|trends|news|price|prices)\b|tìm kiếm|tìm hiểu|tra cứu|nghiên cứu|tổng hợp|so sánh|giá vàng|tin tức|mới nhất|xu hướng/i;
+
+export function resolveRoute(title: string, description: string, planText: string): TaskRoute {
+  const hasSearchKeyword = SEARCH_KEYWORDS_RE.test(`${title} ${description}`);
+  const routeMatch = /\[ROUTE:\s*([^\]]+)\]/i.exec(planText);
+  const tag = routeMatch?.[1] ?? "";
+
+  const parseFlag = (key: string): boolean | undefined => {
+    const match = new RegExp(`${key}\\s*=\\s*(true|false)`, "i").exec(tag);
+    if (!match?.[1]) return undefined;
+    return match[1].toLowerCase() === "true";
+  };
+
+  const needResearch = parseFlag("research") ?? hasSearchKeyword;
+  const needCoder = parseFlag("coder") ?? true;
+  const needReviewer = parseFlag("reviewer") ?? true;
+
+  return {
+    needResearch: needResearch || hasSearchKeyword,
+    needCoder,
+    needReviewer,
+  };
+}
+
 const IGNORED_SAY_PREFIXES = [
   "Họp nhanh về tác vụ quan trọng:",
+  "Tiếp tục thực hiện từ bước Research",
   "Tiếp tục thực hiện từ bước Coder",
   "Tiếp tục kiểm tra kết quả từ bước Reviewer",
   "Token budget exceeded:",
   "Đã vượt hạn mức token",
   "Task was cancelled",
+  "Lỗi thực thi:",
+  '{"error":',
 ];
 
 async function reconstructCheckpointFromEvents(
@@ -45,6 +81,8 @@ async function reconstructCheckpointFromEvents(
       checkpoint.executiveBrief = text;
     } else if (agentId === "planner") {
       checkpoint.plan = text;
+    } else if (agentId === "research") {
+      checkpoint.researchResult = text;
     } else if (agentId === "coder") {
       checkpoint.codeResult = text;
     } else if (agentId === "reviewer") {
@@ -80,8 +118,14 @@ export function createTaskOrchestrator(
         : {});
     taskCheckpoints.set(taskId, checkpoint);
 
-    let currentAgent: "director" | "planner" | "coder" | "reviewer" = "planner";
+    let currentAgent: "director" | "planner" | "research" | "coder" | "reviewer" = "planner";
     try {
+      const route =
+        checkpoint.route ??
+        (checkpoint.plan !== undefined
+          ? resolveRoute(task.title, task.description, checkpoint.plan)
+          : undefined);
+
       const leadAgent =
         checkpoint.reviewResult !== undefined
           ? task.priority === "important"
@@ -90,7 +134,9 @@ export function createTaskOrchestrator(
           : checkpoint.codeResult !== undefined
             ? "reviewer"
             : checkpoint.plan !== undefined
-              ? "coder"
+              ? route?.needResearch && checkpoint.researchResult === undefined
+                ? "research"
+                : "coder"
               : task.priority === "important"
                 ? "director"
                 : "planner";
@@ -218,8 +264,44 @@ export function createTaskOrchestrator(
         checkpoint.plan = plan;
       }
 
+      const resolvedRoute = checkpoint.route ?? resolveRoute(task.title, task.description, plan);
+      checkpoint.route = resolvedRoute;
+
+      let researchResult = checkpoint.researchResult;
+      if (resolvedRoute.needResearch && researchResult === undefined) {
+        currentAgent = "research";
+        await store.updateTask(taskId, { assigneeId: "research" });
+        if (task.tokensUsed > 0) {
+          await store.appendEvent(taskId, {
+            type: "agent.say",
+            agentId: "research",
+            text: "Tiếp tục thực hiện từ bước Research theo kế hoạch đã có.",
+          });
+        }
+        const now = new Date();
+        const solarDate = new Intl.DateTimeFormat("vi-VN", {
+          dateStyle: "full",
+          timeZone: "Asia/Ho_Chi_Minh",
+        }).format(now);
+        const lunarDate = new Intl.DateTimeFormat("vi-VN-u-ca-chinese", {
+          dateStyle: "full",
+          timeZone: "Asia/Ho_Chi_Minh",
+        }).format(now);
+        researchResult = await runAgentTurn({
+          taskId,
+          role: "research",
+          prompt: `Current date (Asia/Ho_Chi_Minh): ${solarDate} (Âm lịch: ${lunarDate})\nTask: ${task.title}\nDetails: ${task.description || "None"}\nPlan:\n${plan}\n\nYour ONLY job is to gather verified facts: call web_search (for external/live facts) and/or search_text/read_file (for workspace files), then report the exact findings and source URLs. Do NOT try to write files (Coder will write the output file after you).`,
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          workspaceRoot: config.workspaceRoot,
+          store,
+          budget,
+        });
+        checkpoint.researchResult = researchResult;
+      }
+
       let codeResult = checkpoint.codeResult;
-      if (codeResult === undefined) {
+      if (resolvedRoute.needCoder && codeResult === undefined) {
         currentAgent = "coder";
         await store.updateTask(taskId, { assigneeId: "coder" });
         if (task.tokensUsed > 0) {
@@ -229,10 +311,13 @@ export function createTaskOrchestrator(
             text: "Tiếp tục thực hiện từ bước Coder với kế hoạch đã có.",
           });
         }
+        const researchSection = researchResult
+          ? `\n\nVerified Research Findings (use these exact facts/numbers/sources, do NOT invent data):\n${researchResult}`
+          : "";
         codeResult = await runAgentTurn({
           taskId,
           role: "coder",
-          prompt: `Implement this plan for task "${task.title}":\n${plan}`,
+          prompt: `Implement this plan for task "${task.title}":\n${plan}${researchSection}`,
           apiKey: config.geminiApiKey,
           model: config.geminiModel,
           workspaceRoot: config.workspaceRoot,
@@ -243,7 +328,7 @@ export function createTaskOrchestrator(
       }
 
       let reviewResult = checkpoint.reviewResult;
-      if (reviewResult === undefined) {
+      if (resolvedRoute.needReviewer && reviewResult === undefined) {
         currentAgent = "reviewer";
         await store.updateTask(taskId, { assigneeId: "reviewer" });
         if (task.tokensUsed > 0 && checkpoint.codeResult !== undefined) {
@@ -253,10 +338,11 @@ export function createTaskOrchestrator(
             text: "Tiếp tục kiểm tra kết quả từ bước Reviewer.",
           });
         }
+        const workSummary = codeResult ?? researchResult ?? plan;
         reviewResult = await runAgentTurn({
           taskId,
           role: "reviewer",
-          prompt: `Review the work done for task "${task.title}":\n${codeResult}`,
+          prompt: `Review the work done for task "${task.title}":\n${workSummary}`,
           apiKey: config.geminiApiKey,
           model: config.geminiModel,
           workspaceRoot: config.workspaceRoot,
@@ -265,8 +351,23 @@ export function createTaskOrchestrator(
         });
         checkpoint.reviewResult = reviewResult;
       }
+      const finalSummary = reviewResult ?? codeResult ?? researchResult ?? plan;
+      if (
+        finalSummary.startsWith('{"error":') ||
+        finalSummary.startsWith("Lỗi thực thi:") ||
+        finalSummary.startsWith("Token budget exceeded:") ||
+        finalSummary.startsWith("Đã vượt hạn mức token")
+      ) {
+        throw new Error(finalSummary);
+      }
 
-      let finalOwner = "reviewer";
+      let finalOwner = resolvedRoute.needReviewer
+        ? "reviewer"
+        : resolvedRoute.needCoder
+          ? "coder"
+          : resolvedRoute.needResearch
+            ? "research"
+            : "planner";
       if (task.priority === "important") {
         finalOwner = "director";
         currentAgent = "director";
@@ -274,7 +375,7 @@ export function createTaskOrchestrator(
         await runAgentTurn({
           taskId,
           role: "director",
-          prompt: `Final executive sign-off for IMPORTANT task "${task.title}".\nReviewer report:\n${reviewResult}`,
+          prompt: `Final executive sign-off for IMPORTANT task "${task.title}".\nReviewer report:\n${finalSummary}`,
           apiKey: config.geminiApiKey,
           model: config.geminiModel,
           workspaceRoot: config.workspaceRoot,
@@ -293,7 +394,7 @@ export function createTaskOrchestrator(
       await memory.saveMemory(
         taskId,
         finalOwner,
-        `${task.title}: ${reviewResult.slice(0, 400)}`,
+        `${task.title}: ${finalSummary.slice(0, 400)}`,
       );
       await store.appendEvent(taskId, {
         type: "task.update",
@@ -325,9 +426,7 @@ export function createTaskOrchestrator(
       const errorText =
         error instanceof Error && error.message.startsWith("Token budget exceeded:")
           ? `Đã vượt hạn mức token (${failSnapshot.tokensUsed.toLocaleString("en-US")}/${task.tokenBudget.toLocaleString("en-US")}) tại bước ${failedAgent}.`
-          : error instanceof Error
-            ? error.message
-            : "Tác vụ thất bại";
+          : `Lỗi thực thi: ${error instanceof Error ? error.message : "Tác vụ thất bại"}`;
       await store.appendEvent(taskId, {
         type: "agent.say",
         agentId: failedAgent,

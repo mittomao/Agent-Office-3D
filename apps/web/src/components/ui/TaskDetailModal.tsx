@@ -123,7 +123,7 @@ export function TaskDetailModal({
                 <span>Thử lại</span>
               </button>
             )}
-            {task.status === "failed" && onDelete && (
+            {(task.status === "failed" || task.status === "done") && onDelete && (
               <button
                 type="button"
                 onClick={() => {
@@ -185,7 +185,9 @@ export function TaskDetailModal({
                     const isErrorMsg =
                       env.event.text.startsWith("Token budget exceeded:") ||
                       env.event.text.startsWith("Đã vượt hạn mức token") ||
-                      env.event.text.startsWith("Task was cancelled");
+                      env.event.text.startsWith("Task was cancelled") ||
+                      env.event.text.startsWith("Lỗi thực thi:") ||
+                      env.event.text.startsWith('{"error":');
                     return (
                       <div
                         key={env.id}
@@ -200,7 +202,7 @@ export function TaskDetailModal({
                             isErrorMsg ? "text-rose-400" : "text-[#4C8DF6]"
                           }`}
                         >
-                          {isErrorMsg ? `Lỗi tại ${task.assigneeId ?? env.event.agentId}` : env.event.agentId}
+                          {isErrorMsg ? `Lỗi tại ${env.event.agentId}` : env.event.agentId}
                         </div>
                         <p
                           className={`whitespace-pre-wrap leading-relaxed ${

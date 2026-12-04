@@ -56,7 +56,7 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
       })();
 
   const memoryStore = new MemoryStore(
-    dbConn ? (dbConn as DbConnection).db : null,
+    dbConn ? dbConn.db : null,
     config.mockMode ? "" : config.geminiApiKey,
   );
   const orchestrator = createTaskOrchestrator(config, store, memoryStore);

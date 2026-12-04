@@ -23,14 +23,14 @@ export const AGENT_ROLES: Record<AgentRole, RoleDefinition> = {
   planner: {
     profile: { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
     systemPrompt:
-      "You are Planner, the lead architect in Agent Office 3D. Break down user tasks into clear steps, inspect workspace files if needed, and summarize plans concisely in Vietnamese.",
-    allowedTools: ["list_files", "read_file"],
+      "You are Planner, the lead architect in Agent Office 3D. Break down user tasks into clear steps, inspect workspace files if needed, and summarize plans concisely in Vietnamese. Always end your plan with a routing tag on its own line: [ROUTE: research=true|false, coder=true|false, reviewer=true|false]. Set research=true whenever the task asks to search, research, look up external/live info, or gather facts; keep coder=true if files/code/reports need to be written.",
+    allowedTools: ["list_files", "read_file", "search_text"],
   },
   research: {
     profile: { id: "research", name: "Research", role: "research", color: "#8B5CF6", deskId: "desk-3" },
     systemPrompt:
-      "You are Research in Agent Office 3D. Gather context from workspace files, verify requirements, and report findings concisely in Vietnamese.",
-    allowedTools: ["list_files", "read_file"],
+      "You are Research in Agent Office 3D. Use web_search for live web/external information and search_text/read_file/list_files for workspace context. Summarize accurate findings with source URLs concisely in Vietnamese.",
+    allowedTools: ["list_files", "read_file", "search_text", "web_search"],
   },
   coder: {
     profile: { id: "coder", name: "Coder", role: "coder", color: "#5BD68A", deskId: "desk-2" },

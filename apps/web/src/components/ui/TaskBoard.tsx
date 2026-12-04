@@ -249,6 +249,21 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
                           <span>Hủy tác vụ</span>
                         </button>
                       )}
+                      {task.status === "done" && (
+                        <button
+                          type="button"
+                          disabled={deletingId === task.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDelete(task.id);
+                          }}
+                          aria-label="Xóa tác vụ đã hoàn thành"
+                          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] py-1 text-[11px] font-medium text-slate-300 hover:border-rose-500/50 hover:bg-rose-950/40 hover:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <span>{deletingId === task.id ? "Đang xóa..." : "Xóa"}</span>
+                        </button>
+                      )}
                       {task.status === "failed" && (
                         <div className="mt-2 flex items-center gap-1.5">
                           <button
