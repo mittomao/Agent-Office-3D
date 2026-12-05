@@ -1,10 +1,45 @@
 import { randomUUID } from "node:crypto";
 import { parseEventEnvelope, type EventEnvelope, type OfficeEvent } from "@agent-office/protocol";
-import { asc, desc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte } from "drizzle-orm";
 import type { AppDatabase } from "./client.js";
-import { eventsTable, tasksTable } from "./schema.js";
+import { agentMetricsTable, eventsTable, tasksTable, workspaceFilesTable } from "./schema.js";
 
 export type EventPublisher = (envelope: EventEnvelope) => Promise<void> | void;
+
+export interface WorkspaceFileRecord {
+  userId: string;
+  taskId: string | null;
+  path: string;
+  content: string;
+  sizeBytes: number;
+  updatedAt: string;
+}
+
+export interface UpsertWorkspaceFileInput {
+  userId: string;
+  taskId?: string | null;
+  path: string;
+  content: string;
+}
+
+export interface AgentTurnMetric {
+  id: string;
+  taskId: string;
+  userId: string;
+  agentId: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  durationMs: number;
+  steps: number;
+  toolCalls: number;
+  status: "ok" | "error";
+  createdAt: string;
+}
+
+export type RecordAgentMetricInput = Omit<AgentTurnMetric, "id" | "createdAt">;
 
 export interface TaskRecord {
   id: string;
@@ -43,12 +78,20 @@ export interface OfficeStore {
     patch: Partial<Pick<TaskRecord, "status" | "assigneeId" | "tokensUsed" | "tokenBudget" | "costUsd">>,
   ) => Promise<TaskRecord | null>;
   deleteTask: (taskId: string) => Promise<boolean>;
+  recordAgentMetric: (input: RecordAgentMetricInput) => Promise<AgentTurnMetric>;
+  listAgentMetrics: (userId?: string, sinceIso?: string) => Promise<AgentTurnMetric[]>;
+  upsertWorkspaceFile: (input: UpsertWorkspaceFileInput) => Promise<WorkspaceFileRecord>;
+  listWorkspaceFiles: (userId: string) => Promise<WorkspaceFileRecord[]>;
+  getWorkspaceFile: (userId: string, filePath: string) => Promise<WorkspaceFileRecord | null>;
+  deleteWorkspaceFile: (userId: string, filePath: string) => Promise<boolean>;
 }
 
 export class InMemoryOfficeStore implements OfficeStore {
   private seq = 0;
   private readonly events: { taskId: string; envelope: EventEnvelope }[] = [];
   private readonly tasks = new Map<string, TaskRecord>();
+  private readonly metrics: AgentTurnMetric[] = [];
+  private readonly workspaceFiles = new Map<string, WorkspaceFileRecord>();
   private readonly onPublish?: EventPublisher;
 
   constructor(onPublish?: EventPublisher) {
@@ -139,6 +182,58 @@ export class InMemoryOfficeStore implements OfficeStore {
       }
     }
     return Promise.resolve(true);
+  }
+
+  recordAgentMetric(input: RecordAgentMetricInput): Promise<AgentTurnMetric> {
+    const record: AgentTurnMetric = {
+      id: randomUUID(),
+      ...input,
+      createdAt: new Date().toISOString(),
+    };
+    this.metrics.push(record);
+    return Promise.resolve(record);
+  }
+
+  listAgentMetrics(userId?: string, sinceIso?: string): Promise<AgentTurnMetric[]> {
+    const sinceTs = sinceIso ? Date.parse(sinceIso) : Number.NaN;
+    const filtered = this.metrics.filter((m) => {
+      if (userId && m.userId !== userId) return false;
+      if (!Number.isNaN(sinceTs) && Date.parse(m.createdAt) < sinceTs) return false;
+      return true;
+    });
+    return Promise.resolve(filtered);
+  }
+
+  upsertWorkspaceFile(input: UpsertWorkspaceFileInput): Promise<WorkspaceFileRecord> {
+    const cleanPath = input.path.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+    const key = `${input.userId}::${cleanPath}`;
+    const record: WorkspaceFileRecord = {
+      userId: input.userId,
+      taskId: input.taskId ?? null,
+      path: cleanPath,
+      content: input.content,
+      sizeBytes: Buffer.byteLength(input.content, "utf8"),
+      updatedAt: new Date().toISOString(),
+    };
+    this.workspaceFiles.set(key, record);
+    return Promise.resolve(record);
+  }
+
+  listWorkspaceFiles(userId: string): Promise<WorkspaceFileRecord[]> {
+    const list = [...this.workspaceFiles.values()]
+      .filter((f) => f.userId === userId)
+      .sort((a, b) => a.path.localeCompare(b.path));
+    return Promise.resolve(list);
+  }
+
+  getWorkspaceFile(userId: string, filePath: string): Promise<WorkspaceFileRecord | null> {
+    const cleanPath = filePath.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+    return Promise.resolve(this.workspaceFiles.get(`${userId}::${cleanPath}`) ?? null);
+  }
+
+  deleteWorkspaceFile(userId: string, filePath: string): Promise<boolean> {
+    const cleanPath = filePath.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+    return Promise.resolve(this.workspaceFiles.delete(`${userId}::${cleanPath}`));
   }
 }
 
@@ -282,6 +377,157 @@ export class PostgresOfficeStore implements OfficeStore {
       .where(eq(tasksTable.id, taskId))
       .returning({ id: tasksTable.id });
     return deleted.length > 0;
+  }
+
+  async recordAgentMetric(input: RecordAgentMetricInput): Promise<AgentTurnMetric> {
+    const id = randomUUID();
+    const [inserted] = await this.db
+      .insert(agentMetricsTable)
+      .values({
+        id,
+        taskId: input.taskId,
+        userId: input.userId,
+        agentId: input.agentId,
+        model: input.model,
+        inputTokens: input.inputTokens,
+        outputTokens: input.outputTokens,
+        totalTokens: input.totalTokens,
+        costUsd: input.costUsd,
+        durationMs: input.durationMs,
+        steps: input.steps,
+        toolCalls: input.toolCalls,
+        status: input.status,
+      })
+      .returning();
+
+    if (!inserted) {
+      throw new Error("Failed to insert agent metric");
+    }
+    return this.toMetricRecord(inserted);
+  }
+
+  async listAgentMetrics(userId?: string, sinceIso?: string): Promise<AgentTurnMetric[]> {
+    const conditions = [];
+    if (userId) conditions.push(eq(agentMetricsTable.userId, userId));
+    if (sinceIso) {
+      const sinceDate = new Date(sinceIso);
+      if (!Number.isNaN(sinceDate.getTime())) {
+        conditions.push(gte(agentMetricsTable.createdAt, sinceDate));
+      }
+    }
+
+    const rows =
+      conditions.length === 0
+        ? await this.db.select().from(agentMetricsTable).orderBy(desc(agentMetricsTable.createdAt))
+        : conditions.length === 1 && conditions[0]
+          ? await this.db
+              .select()
+              .from(agentMetricsTable)
+              .where(conditions[0])
+              .orderBy(desc(agentMetricsTable.createdAt))
+          : await this.db
+              .select()
+              .from(agentMetricsTable)
+              .where(and(...conditions))
+              .orderBy(desc(agentMetricsTable.createdAt));
+
+    return rows.map((row) => this.toMetricRecord(row));
+  }
+
+  private toMetricRecord(row: typeof agentMetricsTable.$inferSelect): AgentTurnMetric {
+    return {
+      id: row.id,
+      taskId: row.taskId,
+      userId: row.userId,
+      agentId: row.agentId,
+      model: row.model,
+      inputTokens: row.inputTokens,
+      outputTokens: row.outputTokens,
+      totalTokens: row.totalTokens,
+      costUsd: row.costUsd,
+      durationMs: row.durationMs,
+      steps: row.steps,
+      toolCalls: row.toolCalls,
+      status: row.status === "error" ? "error" : "ok",
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async upsertWorkspaceFile(input: UpsertWorkspaceFileInput): Promise<WorkspaceFileRecord> {
+    const cleanPath = input.path.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+    const sizeBytes = Buffer.byteLength(input.content, "utf8");
+    const now = new Date();
+    const [row] = await this.db
+      .insert(workspaceFilesTable)
+      .values({
+        id: randomUUID(),
+        userId: input.userId,
+        taskId: input.taskId ?? null,
+        path: cleanPath,
+        content: input.content,
+        sizeBytes,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [workspaceFilesTable.userId, workspaceFilesTable.path],
+        set: {
+          taskId: input.taskId ?? null,
+          content: input.content,
+          sizeBytes,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    if (!row) {
+      throw new Error("Failed to upsert workspace file");
+    }
+    return this.toWorkspaceFileRecord(row);
+  }
+
+  async listWorkspaceFiles(userId: string): Promise<WorkspaceFileRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(workspaceFilesTable)
+      .where(eq(workspaceFilesTable.userId, userId))
+      .orderBy(asc(workspaceFilesTable.path));
+    return rows.map((row) => this.toWorkspaceFileRecord(row));
+  }
+
+  async getWorkspaceFile(userId: string, filePath: string): Promise<WorkspaceFileRecord | null> {
+    const cleanPath = filePath.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+    const [row] = await this.db
+      .select()
+      .from(workspaceFilesTable)
+      .where(
+        and(eq(workspaceFilesTable.userId, userId), eq(workspaceFilesTable.path, cleanPath)),
+      )
+      .limit(1);
+    return row ? this.toWorkspaceFileRecord(row) : null;
+  }
+
+  async deleteWorkspaceFile(userId: string, filePath: string): Promise<boolean> {
+    const cleanPath = filePath.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+    const deleted = await this.db
+      .delete(workspaceFilesTable)
+      .where(
+        and(eq(workspaceFilesTable.userId, userId), eq(workspaceFilesTable.path, cleanPath)),
+      )
+      .returning({ id: workspaceFilesTable.id });
+    return deleted.length > 0;
+  }
+
+  private toWorkspaceFileRecord(
+    row: typeof workspaceFilesTable.$inferSelect,
+  ): WorkspaceFileRecord {
+    return {
+      userId: row.userId,
+      taskId: row.taskId,
+      path: row.path,
+      content: row.content,
+      sizeBytes: row.sizeBytes,
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
   private toTaskRecord(row: typeof tasksTable.$inferSelect): TaskRecord {

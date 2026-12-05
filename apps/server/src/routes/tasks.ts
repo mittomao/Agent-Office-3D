@@ -3,16 +3,19 @@ import type { AgentRole } from "@agent-office/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ModelResolver } from "../agents/modelResolver.js";
+import { aggregateAgentMetrics } from "../agents/metricsAggregator.js";
 import { ALL_AGENT_PROFILES } from "../agents/roles.js";
 import type { ServerConfig } from "../config.js";
 import type { OfficeStore } from "../db/eventStore.js";
 import type { TaskOrchestrator } from "../queue/taskQueue.js";
 import {
-  listSafeFilesRecursive,
+  deleteSafeFile,
+  listSafeFileEntriesRecursive,
   readSafeFile,
   resolveUserWorkspaceRoot,
   SandboxViolationError,
 } from "../tools/workspaceSandbox.js";
+import { buildZipBuffer } from "../tools/zipBuilder.js";
 
 const CreateTaskBodySchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -83,6 +86,20 @@ export function registerTaskRoutes(
   fastify.get("/tasks", async (request) => {
     const tasks = await store.listTasks(request.authUser?.id);
     return { tasks };
+  });
+
+  fastify.get("/metrics/agents", async (request) => {
+    const query = request.query as { range?: string };
+    const range = query.range ?? "all";
+    let sinceIso: string | undefined;
+    const now = new Date();
+    if (range === "today") {
+      sinceIso = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    } else if (range === "7d") {
+      sinceIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    }
+    const rows = await store.listAgentMetrics(request.authUser?.id, sinceIso);
+    return aggregateAgentMetrics(rows);
   });
 
   fastify.post("/tasks", async (request, reply) => {
@@ -261,13 +278,30 @@ export function registerTaskRoutes(
   });
 
   fastify.get("/workspace/files", async (request) => {
+    const userId = request.authUser?.id ?? "user-demo";
+    const merged = new Map<string, { path: string; sizeBytes: number; updatedAt: string }>();
+
     try {
-      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, request.authUser?.id);
-      const files = await listSafeFilesRecursive(userRoot, ".");
-      return { files };
+      const dbFiles = await store.listWorkspaceFiles(userId);
+      for (const f of dbFiles) {
+        merged.set(f.path, { path: f.path, sizeBytes: f.sizeBytes, updatedAt: f.updatedAt });
+      }
     } catch {
-      return { files: [] };
+      // Ignore transient DB errors
     }
+
+    try {
+      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, userId);
+      const diskItems = await listSafeFileEntriesRecursive(userRoot, ".");
+      for (const item of diskItems) {
+        merged.set(item.path, item);
+      }
+    } catch {
+      // Ignore missing disk root on fresh ephemeral container
+    }
+
+    const items = Array.from(merged.values()).sort((a, b) => a.path.localeCompare(b.path));
+    return { files: items.map((i) => i.path), items };
   });
 
   fastify.get("/workspace/file", async (request, reply) => {
@@ -275,15 +309,100 @@ export function registerTaskRoutes(
     if (!query.success) {
       return reply.code(400).send({ error: "Thiếu đường dẫn tệp" });
     }
+    const userId = request.authUser?.id ?? "user-demo";
     try {
-      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, request.authUser?.id);
+      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, userId);
       const content = await readSafeFile(userRoot, query.data.path);
       return { path: query.data.path, content };
     } catch (error) {
       if (error instanceof SandboxViolationError) {
         return reply.code(403).send({ error: error.message });
       }
+      const dbFile = await store.getWorkspaceFile(userId, query.data.path);
+      if (dbFile) {
+        return { path: dbFile.path, content: dbFile.content };
+      }
       return reply.code(404).send({ error: "Không tìm thấy tệp trong workspace" });
     }
+  });
+
+  fastify.delete("/workspace/file", async (request, reply) => {
+    const query = z.object({ path: z.string().min(1) }).safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: "Thiếu đường dẫn tệp" });
+    }
+    const userId = request.authUser?.id ?? "user-demo";
+    try {
+      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, userId);
+      const deletedDisk = await deleteSafeFile(userRoot, query.data.path);
+      const deletedDb = await store.deleteWorkspaceFile(userId, query.data.path);
+      if (!deletedDisk && !deletedDb) {
+        return await reply.code(404).send({ error: "Không tìm thấy tệp cần xóa" });
+      }
+      return { ok: true, path: query.data.path };
+    } catch (error) {
+      if (error instanceof SandboxViolationError) {
+        return reply.code(403).send({ error: error.message });
+      }
+      return reply.code(500).send({ error: "Không thể xóa tệp" });
+    }
+  });
+
+  fastify.get("/workspace/download", async (request, reply) => {
+    const query = z
+      .object({
+        paths: z.string().optional(),
+        name: z.string().optional(),
+      })
+      .safeParse(request.query);
+
+    const userId = request.authUser?.id ?? "user-demo";
+    const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, userId);
+
+    let requestedPaths: string[];
+    if (query.success && query.data.paths) {
+      requestedPaths = query.data.paths
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
+    } else {
+      const pathSet = new Set<string>();
+      const dbFiles = await store.listWorkspaceFiles(userId).catch(() => []);
+      for (const f of dbFiles) pathSet.add(f.path);
+      const diskItems = await listSafeFileEntriesRecursive(userRoot, ".").catch(() => []);
+      for (const item of diskItems) pathSet.add(item.path);
+      requestedPaths = Array.from(pathSet).sort();
+    }
+
+    const entries: { path: string; content: string }[] = [];
+    for (const filePath of requestedPaths) {
+      try {
+        const content = await readSafeFile(userRoot, filePath);
+        entries.push({ path: filePath, content });
+      } catch (error) {
+        if (error instanceof SandboxViolationError) {
+          return reply.code(403).send({ error: error.message });
+        }
+        const dbFile = await store.getWorkspaceFile(userId, filePath);
+        if (dbFile) {
+          entries.push({ path: dbFile.path, content: dbFile.content });
+        }
+      }
+    }
+
+    if (entries.length === 0) {
+      return reply.code(404).send({ error: "Không có tệp nào để tải xuống" });
+    }
+
+    const safeName = (query.success && query.data.name ? query.data.name : "workspace-files")
+      .replace(/[^a-zA-Z0-9._-]/g, "-")
+      .replace(/-+/g, "-");
+    const filename = safeName.endsWith(".zip") ? safeName : `${safeName}.zip`;
+    const zipBuffer = buildZipBuffer(entries);
+
+    return reply
+      .header("Content-Type", "application/zip")
+      .header("Content-Disposition", `attachment; filename="${filename}"`)
+      .send(zipBuffer);
   });
 }

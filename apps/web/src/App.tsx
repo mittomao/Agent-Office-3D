@@ -14,6 +14,7 @@ import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
 import { TaskBoard } from "./components/ui/TaskBoard";
 import { TaskDetailModal, type TaskDetailItem } from "./components/ui/TaskDetailModal";
 import { TaskToastContainer } from "./components/ui/TaskToastContainer";
+import { WorkspaceExplorer } from "./components/ui/WorkspaceExplorer";
 import { apiFetch } from "./lib/api";
 import { useEventSocket } from "./hooks/useEventSocket";
 import { AgentDevPanel } from "./scene/agents/AgentDevPanel";
@@ -101,6 +102,8 @@ function AuthenticatedWorkspace() {
         setActiveTab("costs");
       } else if (key === "4") {
         setActiveTab("logs");
+      } else if (key === "5") {
+        setActiveTab("files");
       }
     };
 
@@ -223,6 +226,8 @@ function AuthenticatedWorkspace() {
                 }}
               />
             )}
+
+            {activeTab === "files" && <WorkspaceExplorer />}
 
             {activeTab === "costs" && (
               <CostDashboard

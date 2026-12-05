@@ -49,6 +49,7 @@ export default defineConfig({
       "/auth": createHttpProxy("http://127.0.0.1:3005"),
       "/workspace": createHttpProxy("http://127.0.0.1:3005"),
       "/approvals": createHttpProxy("http://127.0.0.1:3005"),
+      "/metrics": createHttpProxy("http://127.0.0.1:3005"),
     },
   },
   build: {

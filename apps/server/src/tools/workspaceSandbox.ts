@@ -209,14 +209,32 @@ export function resolveUserWorkspaceRoot(baseWorkspaceRoot: string, userId?: str
   return ensureWorkspaceRoot(userDir);
 }
 
-export async function listSafeFilesRecursive(
+export async function deleteSafeFile(workspaceRoot: string, targetPath: string): Promise<boolean> {
+  const fullPath = resolveSafePath(workspaceRoot, targetPath);
+  try {
+    const stat = await fs.promises.stat(fullPath);
+    if (!stat.isFile()) return false;
+    await fs.promises.unlink(fullPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface WorkspaceFileEntry {
+  path: string;
+  sizeBytes: number;
+  updatedAt: string;
+}
+
+export async function listSafeFileEntriesRecursive(
   workspaceRoot: string,
   relativeDir = ".",
   maxFiles = 200,
-): Promise<string[]> {
+): Promise<WorkspaceFileEntry[]> {
   const safeRoot = ensureWorkspaceRoot(workspaceRoot);
   const startDir = resolveSafePath(safeRoot, relativeDir);
-  const results: string[] = [];
+  const results: WorkspaceFileEntry[] = [];
 
   const walk = async (dirPath: string): Promise<void> => {
     if (results.length >= maxFiles) return;
@@ -229,11 +247,25 @@ export async function listSafeFilesRecursive(
       if (entry.isDirectory()) {
         await walk(fullPath);
       } else if (entry.isFile()) {
-        results.push(path.relative(safeRoot, fullPath).split(path.sep).join("/"));
+        const stat = await fs.promises.stat(fullPath);
+        results.push({
+          path: path.relative(safeRoot, fullPath).split(path.sep).join("/"),
+          sizeBytes: stat.size,
+          updatedAt: stat.mtime.toISOString(),
+        });
       }
     }
   };
 
   await walk(startDir);
-  return results.sort();
+  return results.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export async function listSafeFilesRecursive(
+  workspaceRoot: string,
+  relativeDir = ".",
+  maxFiles = 200,
+): Promise<string[]> {
+  const entries = await listSafeFileEntriesRecursive(workspaceRoot, relativeDir, maxFiles);
+  return entries.map((e) => e.path);
 }

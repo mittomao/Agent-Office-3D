@@ -2,6 +2,7 @@ import {
   BarChart3,
   Box,
   FlaskConical,
+  FolderOpen,
   Kanban,
   LogOut,
   PanelLeftClose,
@@ -14,7 +15,7 @@ import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene
 import type { AuthUser } from "../../stores/authStore";
 import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
 
-export type ActiveTab = "office" | "tasks" | "costs" | "logs";
+export type ActiveTab = "office" | "tasks" | "files" | "costs" | "logs";
 
 const STATUS_BADGE: Record<ConnectionStatus, { text: string; dot: string }> = {
   connecting: { text: "Đang kết nối", dot: "bg-[#F08A5D]" },
@@ -183,6 +184,24 @@ export function Sidebar({
                 {runningTaskCount}
               </span>
             ))}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectTab("files");
+          }}
+          title="Workspace (Phím 5)"
+          className={`flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+            collapsed ? "justify-center p-2.5" : "gap-2.5 px-3 py-2"
+          } ${
+            activeTab === "files"
+              ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
+              : "text-slate-300 hover:bg-[#0F141B]"
+          }`}
+        >
+          <FolderOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!collapsed && <span>Workspace</span>}
         </button>
 
         <button

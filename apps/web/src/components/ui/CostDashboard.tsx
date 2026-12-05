@@ -1,4 +1,4 @@
-import { Coins, Cpu, RefreshCw, Trash2, TrendingUp } from "lucide-react";
+import { Clock, Coins, Cpu, Gauge, Layers, RefreshCw, Trash2, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
@@ -15,6 +15,39 @@ interface CostTaskItem {
   createdAt?: string;
 }
 
+type AgentEfficiencyRating = "idle" | "optimal" | "watch" | "heavy";
+
+interface AgentPerformanceSummary {
+  agentId: string;
+  name: string;
+  role: string;
+  color: string;
+  turns: number;
+  errorTurns: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  avgTokensPerTurn: number;
+  avgInputTokens: number;
+  avgOutputTokens: number;
+  avgDurationMs: number;
+  avgSteps: number;
+  toolCalls: number;
+  sharePct: number;
+  rating: AgentEfficiencyRating;
+  hint: string;
+}
+
+interface AgentMetricsReport {
+  totalTurns: number;
+  totalTokens: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCostUsd: number;
+  agents: AgentPerformanceSummary[];
+}
+
 type TimeRange = "today" | "7d" | "all";
 
 const TIME_RANGES: readonly { value: TimeRange; label: string }[] = [
@@ -23,26 +56,48 @@ const TIME_RANGES: readonly { value: TimeRange; label: string }[] = [
   { value: "all", label: "Tất cả" },
 ];
 
+const RATING_BADGE: Record<AgentEfficiencyRating, { label: string; className: string }> = {
+  idle: { label: "Chưa chạy", className: "bg-slate-800 text-slate-400" },
+  optimal: { label: "Tối ưu", className: "bg-[#5BD68A]/15 text-[#5BD68A]" },
+  watch: { label: "Cần theo dõi", className: "bg-amber-500/15 text-amber-300" },
+  heavy: { label: "Tốn token", className: "bg-rose-500/15 text-rose-300" },
+};
+
+function formatDurationSec(ms: number): string {
+  if (ms <= 0) return "0s";
+  if (ms < 1000) return `${String(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 interface CostDashboardProps {
   onInspectTask?: (taskId: string) => void;
 }
 
 export function CostDashboard({ onInspectTask }: CostDashboardProps) {
   const [tasks, setTasks] = useState<CostTaskItem[]>([]);
+  const [metricsReport, setMetricsReport] = useState<AgentMetricsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [timeRange, setTimeRange] = useState<TimeRange>("all");
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const liveTasks = useEventStore((s) => s.tasks);
 
-  const loadTasks = useCallback(async () => {
+  const loadData = useCallback(async (range: TimeRange) => {
     setLoading(true);
     try {
-      const res = await apiFetch("/tasks");
-      if (!res.ok) return;
-      const data = (await res.json()) as { tasks?: CostTaskItem[] };
-      if (Array.isArray(data.tasks)) {
-        setTasks(data.tasks);
+      const [tasksRes, metricsRes] = await Promise.all([
+        apiFetch("/tasks"),
+        apiFetch(`/metrics/agents?range=${range}`),
+      ]);
+      if (tasksRes.ok) {
+        const data = (await tasksRes.json()) as { tasks?: CostTaskItem[] };
+        if (Array.isArray(data.tasks)) {
+          setTasks(data.tasks);
+        }
+      }
+      if (metricsRes.ok) {
+        const report = (await metricsRes.json()) as AgentMetricsReport;
+        setMetricsReport(report);
       }
     } finally {
       setLoading(false);
@@ -54,16 +109,16 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
   useEffect(() => {
     if (initialLoadRef.current) {
       initialLoadRef.current = false;
-      void loadTasks();
+      void loadData(timeRange);
       return;
     }
     const timer = setTimeout(() => {
-      void loadTasks();
+      void loadData(timeRange);
     }, 300);
     return () => {
       clearTimeout(timer);
     };
-  }, [loadTasks, liveTasks]);
+  }, [loadData, timeRange, liveTasks]);
 
   const handleCleanupOldTasks = async () => {
     setCleaning(true);
@@ -71,7 +126,7 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
       const res = await apiFetch("/tasks", { method: "DELETE" });
       if (res.ok) {
         setConfirmCleanup(false);
-        await loadTasks();
+        await loadData(timeRange);
       }
     } finally {
       setCleaning(false);
@@ -98,33 +153,13 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
   );
   const budgetPct = totalBudget > 0 ? Math.min(100, (totalTokens / totalBudget) * 100) : 0;
 
-  // Per-agent breakdown sorted by token usage
-  const agentBreakdown = AGENT_PROFILES.map((agent) => {
-    const agentTasks = filteredTasks.filter((t) => t.assigneeId === agent.id);
-    const tokens = agentTasks.reduce((sum, t) => sum + t.tokensUsed, 0);
-    const cost = agentTasks.reduce(
-      (sum, t) => sum + (t.costUsd ?? (t.tokensUsed / 1_000_000) * 0.6),
-      0,
-    );
-    const sharePct = totalTokens > 0 ? Math.min(100, (tokens / totalTokens) * 100) : 0;
-    return {
-      id: agent.id,
-      name: agent.name,
-      color: agent.color,
-      taskCount: agentTasks.length,
-      tokens,
-      cost,
-      sharePct,
-    };
-  }).sort((a, b) => b.tokens - a.tokens || b.taskCount - a.taskCount);
-
   return (
     <section className="flex h-full flex-col overflow-y-auto bg-[#0F141B] p-6 text-slate-100">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">Bảng thống kê chi phí & Token</h2>
+          <h2 className="text-lg font-bold">Bảng thống kê Chi phí & Hiệu năng AI</h2>
           <p className="text-xs text-slate-400">
-            Theo dõi mức tiêu thụ token và chi phí ước tính theo từng tác vụ AI Agent.
+            Đo lường chi tiết Input/Output token, chi phí và tốc độ xử lý của từng nhân sự AI.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -190,7 +225,7 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
           <button
             type="button"
             onClick={() => {
-              void loadTasks();
+              void loadData(timeRange);
             }}
             className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#1A212C] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#4C8DF6]"
           >
@@ -224,7 +259,7 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
             ${totalCostUsd.toFixed(4)}
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            Tính trên {filteredTasks.length} tác vụ đã ghi nhận
+            Tính trên {filteredTasks.length} tác vụ ({metricsReport?.totalTurns ?? 0} lượt nhân sự)
           </div>
         </div>
 
@@ -245,55 +280,118 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
         </div>
       </div>
 
-      {/* Per-agent breakdown */}
-      {filteredTasks.length > 0 && (
-        <div className="mb-6 rounded-2xl border border-slate-800 bg-[#1A212C] p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-bold">Phân bổ theo nhân sự AI</h3>
-            <span className="text-[11px] text-slate-400">Theo nhân sự phụ trách hiện tại</span>
+      {/* Real Per-Agent Performance & Token Evaluation */}
+      <div className="mb-6 rounded-2xl border border-slate-800 bg-[#1A212C] p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Gauge className="h-4 w-4 text-[#4C8DF6]" aria-hidden="true" />
+            <h3 className="text-sm font-bold">Đánh giá Hiệu năng & Token theo từng nhân sự AI</h3>
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {agentBreakdown.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-800 bg-[#0F141B] p-3 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: item.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="font-semibold text-slate-100">{item.name}</span>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                      {item.taskCount} task
+          {metricsReport && metricsReport.totalTurns > 0 && (
+            <span className="font-mono text-[11px] text-slate-400">
+              In: {metricsReport.totalInputTokens.toLocaleString("en-US")} · Out:{" "}
+              {metricsReport.totalOutputTokens.toLocaleString("en-US")} ({metricsReport.totalTurns}{" "}
+              lượt)
+            </span>
+          )}
+        </div>
+
+        {!metricsReport || metricsReport.totalTurns === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-800 bg-[#0F141B]/60 p-5 text-center text-xs text-slate-400">
+            Chưa có dữ liệu đo theo từng lượt nhân sự trong khoảng thời gian này. Hãy chạy 1 tác vụ
+            mới để ghi nhận chính xác Input/Output token, thời gian xử lý và số bước của từng nhân
+            viên.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {metricsReport.agents.map((item) => {
+              const badge = RATING_BADGE[item.rating];
+              return (
+                <div
+                  key={item.agentId}
+                  className="rounded-xl border border-slate-800 bg-[#0F141B] p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-slate-100">{item.name}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                        {item.turns} lượt
+                      </span>
+                      {item.errorTurns > 0 && (
+                        <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] text-rose-300">
+                          {item.errorTurns} lỗi
+                        </span>
+                      )}
+                    </div>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}>
+                      {badge.label}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2.5 font-mono text-[11px]">
-                    <span className="text-slate-300">{item.tokens.toLocaleString("en-US")}</span>
-                    <span className="text-[#F59E0B]">${item.cost.toFixed(4)}</span>
+
+                  {/* Token share bar */}
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${String(item.sharePct)}%`,
+                          backgroundColor: item.color,
+                        }}
+                      />
+                    </div>
+                    <span className="w-11 text-right font-mono text-[10px] text-slate-400">
+                      {item.sharePct.toFixed(1)}%
+                    </span>
+                  </div>
+
+                  {/* Detailed telemetry grid */}
+                  <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-[#1A212C]/70 p-2 font-mono text-[11px]">
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">Tổng / TB lượt</div>
+                      <div className="text-slate-100">
+                        {item.totalTokens.toLocaleString("en-US")}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        ~{item.avgTokensPerTurn.toLocaleString("en-US")}/lượt
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">Input / Output</div>
+                      <div className="text-sky-300">{item.inputTokens.toLocaleString("en-US")}</div>
+                      <div className="text-[10px] text-emerald-300">
+                        {item.outputTokens.toLocaleString("en-US")} out
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">Tốc độ & Chi phí</div>
+                      <div className="flex items-center gap-1 text-slate-100">
+                        <Clock className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                        <span>{formatDurationSec(item.avgDurationMs)}</span>
+                      </div>
+                      <div className="text-[10px] text-[#F59E0B]">${item.costUsd.toFixed(4)}</div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>{item.hint}</span>
+                    {item.turns > 0 && (
+                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-slate-500">
+                        <Layers className="h-3 w-3" aria-hidden="true" />
+                        {item.avgSteps} bước · {item.toolCalls} tool
+                      </span>
+                    )}
                   </div>
                 </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${String(item.sharePct)}%`,
-                        backgroundColor: item.color,
-                      }}
-                    />
-                  </div>
-                  <span className="w-10 text-right font-mono text-[10px] text-slate-400">
-                    {item.sharePct.toFixed(0)}%
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Per-task breakdown */}
       <div className="rounded-2xl border border-slate-800 bg-[#1A212C] p-4">

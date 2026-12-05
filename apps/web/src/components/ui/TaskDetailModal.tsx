@@ -1,5 +1,6 @@
 import type { EventEnvelope } from "@agent-office/protocol";
 import {
+  Archive,
   Check,
   Code2,
   Copy,
@@ -54,6 +55,7 @@ export function TaskDetailModal({
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
   const [previewMode, setPreviewMode] = useState<"preview" | "code">("preview");
   const [expandedPreview, setExpandedPreview] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
   const [copied, setCopied] = useState(false);
   const [followUpText, setFollowUpText] = useState("");
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
@@ -385,10 +387,44 @@ export function TaskDetailModal({
 
           {/* Right: Workspace files changed by this task + preview */}
           <div className="flex flex-col">
-            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              <FileText className="h-3.5 w-3.5 text-[#8B5CF6]" aria-hidden="true" />
-              <span>Tệp của tác vụ ({taskFiles.length})</span>
-            </h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <FileText className="h-3.5 w-3.5 text-[#8B5CF6]" aria-hidden="true" />
+                <span>Tệp của tác vụ ({taskFiles.length})</span>
+              </h3>
+              {taskFiles.length > 0 && (
+                <button
+                  type="button"
+                  disabled={downloadingZip}
+                  onClick={() => {
+                    void (async () => {
+                      setDownloadingZip(true);
+                      try {
+                        const params = new URLSearchParams({
+                          paths: taskFiles.join(","),
+                          name: task.id,
+                        });
+                        const res = await apiFetch(`/workspace/download?${params.toString()}`);
+                        if (!res.ok) return;
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `${task.id}.zip`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      } finally {
+                        setDownloadingZip(false);
+                      }
+                    })();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0F141B] px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:border-[#4C8DF6] hover:text-[#4C8DF6] disabled:opacity-50"
+                >
+                  <Archive className="h-3 w-3" aria-hidden="true" />
+                  <span>{downloadingZip ? "Đang nén..." : "Tải gói (.zip)"}</span>
+                </button>
+              )}
+            </div>
             <div className="mb-3 flex flex-wrap gap-1.5">
               {taskFiles.length === 0 ? (
                 <span className="text-xs text-slate-500">

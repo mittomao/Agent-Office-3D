@@ -31,6 +31,18 @@ function getModelRates(model?: string): { inputPer1M: number; outputPer1M: numbe
   return { inputPer1M: INPUT_COST_PER_1M, outputPer1M: OUTPUT_COST_PER_1M };
 }
 
+export function estimateTokenCostUsd(
+  inputTokens: number,
+  outputTokens: number,
+  model?: string,
+): number {
+  const rates = getModelRates(model);
+  return (
+    (inputTokens / 1_000_000) * rates.inputPer1M +
+    (outputTokens / 1_000_000) * rates.outputPer1M
+  );
+}
+
 export class TaskBudgetTracker {
   private tokenBudget: number;
   private readonly timeoutMs: number;

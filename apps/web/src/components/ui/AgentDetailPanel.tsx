@@ -1,8 +1,17 @@
-import { Cpu, MessageSquare, Wrench, X } from "lucide-react";
+import { Cpu, Gauge, MessageSquare, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
+
+interface AgentPersonalMetrics {
+  turns: number;
+  avgTokensPerTurn: number;
+  avgDurationMs: number;
+  avgSteps: number;
+  costUsd: number;
+  rating: "idle" | "optimal" | "watch" | "heavy";
+}
 
 const STATE_LABELS: Record<RobotFsmState, string> = {
   idle: "Nghỉ ngơi",
@@ -26,24 +35,30 @@ export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
   const [isAuto, setIsAuto] = useState<boolean>(true);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [savingModel, setSavingModel] = useState(false);
+  const [metrics, setMetrics] = useState<AgentPersonalMetrics | null>(null);
 
   useEffect(() => {
     let active = true;
-    void apiFetch("/agents")
-      .then((res) =>
-        res.ok
-          ? (res.json() as Promise<{
-              agents?: { id: string; model?: string; isAuto?: boolean }[];
-              availableModels?: string[];
-            }>)
-          : null,
-      )
-      .then((data) => {
-        if (!active || !data) return;
-        const found = data.agents?.find((a) => a.id === agentId);
-        if (found?.model) setActiveModel(found.model);
-        if (typeof found?.isAuto === "boolean") setIsAuto(found.isAuto);
-        if (Array.isArray(data.availableModels)) setAvailableModels(data.availableModels);
+    void Promise.all([apiFetch("/agents"), apiFetch("/metrics/agents?range=all")])
+      .then(async ([agentsRes, metricsRes]) => {
+        if (!active) return;
+        if (agentsRes.ok) {
+          const data = (await agentsRes.json()) as {
+            agents?: { id: string; model?: string; isAuto?: boolean }[];
+            availableModels?: string[];
+          };
+          const found = data.agents?.find((a) => a.id === agentId);
+          if (found?.model) setActiveModel(found.model);
+          if (typeof found?.isAuto === "boolean") setIsAuto(found.isAuto);
+          if (Array.isArray(data.availableModels)) setAvailableModels(data.availableModels);
+        }
+        if (metricsRes.ok) {
+          const report = (await metricsRes.json()) as {
+            agents?: (AgentPersonalMetrics & { agentId: string })[];
+          };
+          const foundMetric = report.agents?.find((m) => m.agentId === agentId) ?? null;
+          setMetrics(foundMetric);
+        }
       })
       .catch(() => {
         // Ignore transient network errors
@@ -152,6 +167,38 @@ export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
               ))}
             </select>
           )}
+        </div>
+      )}
+
+      {metrics && metrics.turns > 0 && (
+        <div className="mb-4 rounded-xl border border-slate-800 bg-[#0F141B] p-3">
+          <div className="mb-2 flex items-center justify-between text-[11px]">
+            <span className="flex items-center gap-1.5 text-slate-400">
+              <Gauge className="h-3.5 w-3.5 text-[#5BD68A]" aria-hidden="true" />
+              <span>Hiệu năng cá nhân</span>
+            </span>
+            <span className="font-mono text-[10px] text-slate-400">{metrics.turns} lượt</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
+            <div>
+              <div className="font-sans text-[10px] text-slate-500">Token/lượt</div>
+              <div className="font-semibold text-slate-100">
+                {metrics.avgTokensPerTurn.toLocaleString("en-US")}
+              </div>
+            </div>
+            <div>
+              <div className="font-sans text-[10px] text-slate-500">Thời gian</div>
+              <div className="font-semibold text-slate-100">
+                {metrics.avgDurationMs < 1000
+                  ? `${String(metrics.avgDurationMs)}ms`
+                  : `${(metrics.avgDurationMs / 1000).toFixed(1)}s`}
+              </div>
+            </div>
+            <div>
+              <div className="font-sans text-[10px] text-slate-500">Chi phí</div>
+              <div className="font-semibold text-[#F59E0B]">${metrics.costUsd.toFixed(4)}</div>
+            </div>
+          </div>
         </div>
       )}
 

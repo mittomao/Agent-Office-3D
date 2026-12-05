@@ -1,5 +1,6 @@
-import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
+import { Type, type FunctionDeclaration } from "@google/genai";
 import { z } from "zod";
+import { getGenAiClient } from "../agents/genaiClient.js";
 import {
   listSafeFiles,
   readSafeFile,
@@ -155,7 +156,7 @@ export async function executeSandboxedTool(
       if (!options?.apiKey) {
         return { error: "GEMINI_API_KEY is not configured for web_search" };
       }
-      const ai = new GoogleGenAI({ apiKey: options.apiKey });
+      const ai = getGenAiClient(options.apiKey);
       const searchPrompt = `Search the web and summarize accurate, up-to-date findings with concrete numbers and dates for: ${query}`;
       const candidateModels = Array.from(
         new Set(

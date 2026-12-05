@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { Queue, Worker, type ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
 import { TaskBudgetTracker } from "../agents/budget.js";
@@ -6,7 +7,11 @@ import { runAgentTurn } from "../agents/runtime.js";
 import type { ServerConfig } from "../config.js";
 import type { OfficeStore } from "../db/eventStore.js";
 import { MemoryStore } from "../db/memoryStore.js";
-import { resolveUserWorkspaceRoot } from "../tools/workspaceSandbox.js";
+import {
+  resolveSafePath,
+  resolveUserWorkspaceRoot,
+  writeSafeFile,
+} from "../tools/workspaceSandbox.js";
 
 export interface TaskOrchestrator {
   enqueueTask: (taskId: string) => Promise<void>;
@@ -29,6 +34,15 @@ interface PipelineCheckpoint {
   researchResult?: string;
   codeResult?: string;
   reviewResult?: string;
+}
+
+export function compactContext(text: string, maxChars: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const sliced = trimmed.slice(0, maxChars);
+  const lastNewline = sliced.lastIndexOf("\n");
+  const cut = lastNewline > maxChars * 0.7 ? sliced.slice(0, lastNewline) : sliced;
+  return `${cut.trimEnd()}\n...[Đã rút gọn ngữ cảnh bàn giao]`;
 }
 
 const SEARCH_KEYWORDS_RE =
@@ -205,6 +219,35 @@ export function createTaskOrchestrator(
           }
         }
         const mockTokens = Math.min(task.tokenBudget, 1850);
+        const mockAgents: readonly { id: string; inTok: number; outTok: number; ms: number; steps: number; tools: number }[] =
+          task.priority === "important"
+            ? [
+                { id: "director", inTok: 180, outTok: 120, ms: 900, steps: 1, tools: 0 },
+                { id: "planner", inTok: 260, outTok: 190, ms: 1100, steps: 1, tools: 1 },
+                { id: "coder", inTok: 420, outTok: 360, ms: 1900, steps: 2, tools: 2 },
+                { id: "reviewer", inTok: 210, outTok: 110, ms: 850, steps: 1, tools: 1 },
+              ]
+            : [
+                { id: "planner", inTok: 280, outTok: 200, ms: 1050, steps: 1, tools: 1 },
+                { id: "coder", inTok: 560, outTok: 440, ms: 1850, steps: 2, tools: 2 },
+                { id: "reviewer", inTok: 240, outTok: 130, ms: 800, steps: 1, tools: 1 },
+              ];
+        for (const m of mockAgents) {
+          await store.recordAgentMetric({
+            taskId,
+            userId: task.userId,
+            agentId: m.id,
+            model: "mock",
+            inputTokens: m.inTok,
+            outputTokens: m.outTok,
+            totalTokens: m.inTok + m.outTok,
+            costUsd: Number((((m.inTok / 1_000_000) * 0.15) + ((m.outTok / 1_000_000) * 0.6)).toFixed(6)),
+            durationMs: m.ms,
+            steps: m.steps,
+            toolCalls: m.tools,
+            status: "ok",
+          });
+        }
         await store.updateTask(taskId, { status: "done", tokensUsed: mockTokens });
         await store.appendEvent(taskId, {
           type: "task.update",
@@ -220,6 +263,22 @@ export function createTaskOrchestrator(
       }
 
       const taskWorkspaceRoot = resolveUserWorkspaceRoot(config.workspaceRoot, task.userId);
+      // Hydrate persisted workspace files from DB to disk (critical after ephemeral PROD container restarts)
+      try {
+        const persistedFiles = await store.listWorkspaceFiles(task.userId);
+        for (const pf of persistedFiles) {
+          try {
+            const diskPath = resolveSafePath(taskWorkspaceRoot, pf.path);
+            if (!fs.existsSync(diskPath)) {
+              await writeSafeFile(taskWorkspaceRoot, pf.path, pf.content);
+            }
+          } catch {
+            // Skip invalid or blocked paths
+          }
+        }
+      } catch {
+        // Ignore transient DB hydration error
+      }
       const getModel = (role: "director" | "planner" | "research" | "coder" | "reviewer") =>
         modelResolver?.getActiveModelForRole(role) ?? config.geminiModel;
 
@@ -242,6 +301,7 @@ export function createTaskOrchestrator(
 
         executiveBrief = await runAgentTurn({
           taskId,
+          userId: task.userId,
           role: "director",
           prompt: `IMPORTANT TASK: ${task.title}\nDetails: ${task.description || "None"}\nProvide executive direction and key quality criteria for Planner and the team.`,
           apiKey: config.geminiApiKey,
@@ -277,8 +337,9 @@ export function createTaskOrchestrator(
         await store.updateTask(taskId, { assigneeId: "planner" });
         plan = await runAgentTurn({
           taskId,
+          userId: task.userId,
           role: "planner",
-          prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${executiveBrief}` : ""}${memoryContext}\nCreate a concise plan.`,
+          prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${compactContext(executiveBrief, 1800)}` : ""}${memoryContext}\nCreate a concise plan.`,
           apiKey: config.geminiApiKey,
           model: getModel("planner"),
           modelResolver,
@@ -316,8 +377,9 @@ export function createTaskOrchestrator(
         }).format(now);
         researchResult = await runAgentTurn({
           taskId,
+          userId: task.userId,
           role: "research",
-          prompt: `Current date (Asia/Ho_Chi_Minh): ${solarDate} (Âm lịch: ${lunarDate})\nTask: ${task.title}\nDetails: ${task.description || "None"}\nPlan:\n${resolvedPlan}\n\nYour ONLY job is to gather verified facts: call web_search (for external/live facts) and/or search_text/read_file (for workspace files), then report the exact findings and source URLs. Do NOT try to write files (Coder will write the output file after you).`,
+          prompt: `Current date (Asia/Ho_Chi_Minh): ${solarDate} (Âm lịch: ${lunarDate})\nTask: ${task.title}\nDetails: ${task.description || "None"}\nPlan:\n${compactContext(resolvedPlan, 2500)}\n\nYour ONLY job is to gather verified facts: call web_search (for external/live facts) and/or search_text/read_file (for workspace files), then report the exact findings and source URLs. Do NOT try to write files (Coder will write the output file after you).`,
           apiKey: config.geminiApiKey,
           model: getModel("research"),
           modelResolver,
@@ -346,13 +408,15 @@ export function createTaskOrchestrator(
           });
         }
         const researchSection = researchResult
-          ? `\n\nVerified Research Findings (use these exact facts/numbers/sources, do NOT invent data):\n${researchResult}`
+          ? `\n\nVerified Research Findings (use these exact facts/numbers/sources, do NOT invent data):\n${compactContext(researchResult, 4500)}`
           : "";
+        const compactPlan = compactContext(resolvedPlan, 2500);
         const coderPrompt = followUpInstruction
-          ? `Follow-up change request for task "${task.title}":\n${followUpInstruction}\n\nOriginal plan:\n${resolvedPlan}${researchSection}\n\nInspect existing workspace files and apply the requested changes cleanly.`
-          : `Implement this plan for task "${task.title}":\n${resolvedPlan}${researchSection}`;
+          ? `Follow-up change request for task "${task.title}":\n${followUpInstruction}\n\nOriginal plan:\n${compactPlan}${researchSection}\n\nInspect existing workspace files and apply the requested changes cleanly.`
+          : `Implement this plan for task "${task.title}":\n${compactPlan}${researchSection}`;
         codeResult = await runAgentTurn({
           taskId,
+          userId: task.userId,
           role: "coder",
           prompt: coderPrompt,
           apiKey: config.geminiApiKey,
@@ -376,9 +440,10 @@ export function createTaskOrchestrator(
             text: "Tiếp tục kiểm tra kết quả từ bước Reviewer.",
           });
         }
-        const workSummary = codeResult ?? researchResult ?? resolvedPlan;
+        const workSummary = compactContext(codeResult ?? researchResult ?? resolvedPlan, 3000);
         reviewResult = await runAgentTurn({
           taskId,
+          userId: task.userId,
           role: "reviewer",
           prompt: `Review the work done for task "${task.title}":\n${workSummary}`,
           apiKey: config.geminiApiKey,
@@ -413,8 +478,9 @@ export function createTaskOrchestrator(
         await store.updateTask(taskId, { assigneeId: "director" });
         await runAgentTurn({
           taskId,
+          userId: task.userId,
           role: "director",
-          prompt: `Final executive sign-off for IMPORTANT task "${task.title}".\nReviewer report:\n${finalSummary}`,
+          prompt: `Final executive sign-off for IMPORTANT task "${task.title}".\nReviewer report:\n${compactContext(finalSummary, 2500)}`,
           apiKey: config.geminiApiKey,
           model: getModel("director"),
           modelResolver,

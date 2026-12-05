@@ -1,4 +1,4 @@
-import { BarChart3, Box, Kanban, LogOut, Plus } from "lucide-react";
+import { BarChart3, Box, FolderOpen, Kanban, LogOut, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   AGENT_PROFILES,
@@ -11,8 +11,9 @@ import type { AuthUser } from "../../stores/authStore";
 import type { ConnectionStatus } from "../../stores/eventStore";
 import { CostDashboard } from "./CostDashboard";
 import { TaskBoard } from "./TaskBoard";
+import { WorkspaceExplorer } from "./WorkspaceExplorer";
 
-type MobileTab = "office" | "tasks" | "costs";
+type MobileTab = "office" | "tasks" | "files" | "costs";
 
 const STATE_LABELS: Record<RobotFsmState, string> = {
   idle: "Nghỉ",
@@ -184,13 +185,15 @@ export function MobileOfficeView({
           />
         )}
 
+        {tab === "files" && <WorkspaceExplorer />}
+
         {tab === "costs" && <CostDashboard onInspectTask={onInspectTask} />}
       </div>
 
       {/* Bottom navigation bar */}
       <nav
         aria-label="Điều hướng di động"
-        className="grid shrink-0 grid-cols-3 border-t border-slate-800 bg-[#1A212C] px-2 py-1.5"
+        className="grid shrink-0 grid-cols-4 border-t border-slate-800 bg-[#1A212C] px-2 py-1.5"
       >
         <button
           type="button"
@@ -215,6 +218,18 @@ export function MobileOfficeView({
         >
           <Kanban className="h-4 w-4" aria-hidden="true" />
           <span>Công việc</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab("files");
+          }}
+          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition ${
+            tab === "files" ? "bg-[#4C8DF6]/15 text-[#4C8DF6]" : "text-slate-400"
+          }`}
+        >
+          <FolderOpen className="h-4 w-4" aria-hidden="true" />
+          <span>Workspace</span>
         </button>
         <button
           type="button"
