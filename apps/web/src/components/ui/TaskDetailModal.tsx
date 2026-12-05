@@ -33,6 +33,62 @@ const TASK_STATUS_BADGE: Record<TaskDetailItem["status"], { label: string; class
   failed: { label: "Thất bại", className: "bg-rose-500/20 text-rose-300" },
 };
 
+function extractTaskFiles(
+  events: readonly EventEnvelope[],
+  workspaceFiles: readonly string[],
+  taskDescription: string,
+): string[] {
+  const workspaceFileSet = new Set(workspaceFiles);
+  const touched = new Set<string>();
+  const sayTexts: string[] = [];
+
+  for (const env of events) {
+    if (env.event.type === "agent.say") {
+      sayTexts.push(env.event.text);
+    } else if (
+      env.event.type === "tool.call" &&
+      env.event.tool === "write_file" &&
+      env.event.status === "end" &&
+      env.event.summary?.startsWith("Đã ghi tệp: ")
+    ) {
+      const rel = env.event.summary.slice("Đã ghi tệp: ".length).trim();
+      if (workspaceFileSet.has(rel)) touched.add(rel);
+    } else if (
+      env.event.type === "approval.request" &&
+      env.event.tool === "write_file" &&
+      env.event.status === "approved" &&
+      env.event.summary.startsWith("Ghi đè file đã tồn tại: ")
+    ) {
+      const rel = env.event.summary
+        .slice("Ghi đè file đã tồn tại: ".length)
+        .trim()
+        .replace(/^\/+/, "")
+        .replace(/^\.\//, "");
+      if (workspaceFileSet.has(rel)) touched.add(rel);
+    }
+  }
+
+  if (touched.size === 0) {
+    const corpus = [taskDescription, ...sayTexts].join("\n");
+    for (const filePath of workspaceFileSet) {
+      if (corpus.includes(filePath)) touched.add(filePath);
+    }
+  }
+
+  return [...touched].sort();
+}
+
+function pickPrimaryPreviewFile(taskFiles: readonly string[]): string | null {
+  if (taskFiles.length === 0) return null;
+  const html = taskFiles.find((f) => {
+    const lower = f.toLowerCase();
+    return lower.endsWith(".html") || lower.endsWith(".htm");
+  });
+  if (html) return html;
+  const md = taskFiles.find((f) => f.toLowerCase().endsWith(".md"));
+  return md ?? taskFiles[0] ?? null;
+}
+
 export interface TaskDetailItem {
   id: string;
   title: string;
@@ -93,6 +149,7 @@ export function TaskDetailModal({
   useEffect(() => {
     if (!task) return;
     let active = true;
+    const isActive = () => active;
     setLoading(true);
     setSelectedFile(null);
 
@@ -100,10 +157,25 @@ export function TaskDetailModal({
       apiFetch(`/tasks/${task.id}/events`).then((r) => r.json() as Promise<{ events: EventEnvelope[] }>),
       apiFetch("/workspace/files").then((r) => r.json() as Promise<{ files: string[] }>),
     ])
-      .then(([evData, fileData]) => {
-        if (!active) return;
+      .then(async ([evData, fileData]) => {
+        if (!isActive()) return;
         setEvents(evData.events);
         setFiles(fileData.files);
+
+        const matchedFiles = extractTaskFiles(evData.events, fileData.files, task.description);
+        const primary = pickPrimaryPreviewFile(matchedFiles);
+        if (!primary) return;
+        const fileRes = await apiFetch(`/workspace/file?path=${encodeURIComponent(primary)}`);
+        if (!isActive() || !fileRes.ok) return;
+        const previewData = (await fileRes.json()) as { path: string; content: string };
+        if (!isActive()) return;
+        setSelectedFile(previewData);
+        const lower = previewData.path.toLowerCase();
+        setPreviewMode(
+          lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".md")
+            ? "preview"
+            : "code",
+        );
       })
       .finally(() => {
         if (active) setLoading(false);

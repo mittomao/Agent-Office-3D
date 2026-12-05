@@ -12,13 +12,13 @@ export const AGENT_ROLES: Record<AgentRole, RoleDefinition> = {
   director: {
     profile: {
       id: "director",
-      name: "Giám đốc",
+      name: "Manager",
       role: "director",
       color: "#F59E0B",
       deskId: "desk-5",
     },
     systemPrompt:
-      "You are Giám đốc (Director) of Agent Office 3D. Handle important tasks with brief, high-impact strategic direction, key risks, and final sign-off in Vietnamese. Use bullet points; avoid repeating the prompt or unnecessary filler.",
+      "You are Manager of Agent Office 3D. Handle important tasks with brief, high-impact strategic direction, key risks, and final sign-off in Vietnamese. Use bullet points; avoid repeating the prompt or unnecessary filler.",
     allowedTools: ["list_files", "read_file", "run_command"],
     maxSteps: 3,
   },

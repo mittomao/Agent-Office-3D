@@ -1,7 +1,7 @@
 import type { AgentProfile, OfficeEvent } from "@agent-office/protocol";
 
 export const MOCK_AGENTS: readonly AgentProfile[] = [
-  { id: "director", name: "Giám đốc", role: "director", color: "#F59E0B", deskId: "desk-5" },
+  { id: "director", name: "Manager", role: "director", color: "#F59E0B", deskId: "desk-5" },
   { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
   { id: "coder", name: "Coder", role: "coder", color: "#5BD68A", deskId: "desk-2" },
   { id: "research", name: "Research", role: "research", color: "#8B5CF6", deskId: "desk-3" },

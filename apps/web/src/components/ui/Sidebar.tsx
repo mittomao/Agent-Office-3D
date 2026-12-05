@@ -25,6 +25,14 @@ const STATUS_BADGE: Record<ConnectionStatus, { text: string; dot: string }> = {
   error: { text: "Lỗi kết nối", dot: "bg-rose-500" },
 };
 
+const AGENT_ROLE_VI: Record<string, string> = {
+  director: "Chỉ đạo",
+  planner: "Kế hoạch",
+  research: "Tra cứu",
+  coder: "Thực thi",
+  reviewer: "Kiểm duyệt",
+};
+
 const AGENT_STATE_VI: Record<RobotFsmState, { label: string; textClass: string; active: boolean }> =
   {
     idle: { label: "Nghỉ", textClass: "text-slate-400", active: false },
@@ -225,30 +233,32 @@ export function Sidebar({
           {!collapsed && <span>Chi phí</span>}
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onSelectTab("logs");
-          }}
-          title={`Nhật ký sự kiện (Phím 4) — ${String(eventCount)} sự kiện`}
-          className={`flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
-            collapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
-          } ${
-            activeTab === "logs"
-              ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
-              : "text-slate-300 hover:bg-[#0F141B]"
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {!collapsed && <span>Nhật ký sự kiện</span>}
-          </span>
-          {!collapsed && (
-            <span className="rounded bg-[#0F141B] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-              {eventCount}
+        <div className="mt-1 border-t border-slate-800/80 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectTab("logs");
+            }}
+            title={`Nhật ký hệ thống (Phím 4) — ${String(eventCount)} sự kiện`}
+            className={`flex w-full items-center rounded-lg text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
+              collapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
+            } ${
+              activeTab === "logs"
+                ? "bg-[#4C8DF6]/15 text-[#4C8DF6]"
+                : "text-slate-400 hover:bg-[#0F141B] hover:text-slate-200"
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {!collapsed && <span>Nhật ký hệ thống</span>}
             </span>
-          )}
-        </button>
+            {!collapsed && (
+              <span className="rounded bg-[#0F141B] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                {eventCount}
+              </span>
+            )}
+          </button>
+        </div>
       </nav>
 
       {/* Agent list */}
@@ -270,7 +280,7 @@ export function Sidebar({
                 onClick={() => {
                   onSelectAgent(agent.id);
                 }}
-                title={`${agent.name} (${stateInfo.label}) — ${agent.deskId}`}
+                title={`${agent.name} · ${AGENT_ROLE_VI[agent.role] ?? agent.role} (${stateInfo.label})`}
                 className={`flex w-full items-center rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
                   collapsed ? "justify-center p-2" : "justify-between px-3 py-2 text-left"
                 } ${
@@ -304,7 +314,9 @@ export function Sidebar({
                   )}
                 </div>
                 {!collapsed && (
-                  <span className="font-mono text-[10px] text-slate-500">{agent.deskId}</span>
+                  <span className="rounded bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-400">
+                    {AGENT_ROLE_VI[agent.role] ?? agent.role}
+                  </span>
                 )}
               </button>
             );

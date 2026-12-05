@@ -15,6 +15,7 @@ import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
 import { TaskBoard } from "./components/ui/TaskBoard";
 import { TaskDetailModal, type TaskDetailItem } from "./components/ui/TaskDetailModal";
 import { TaskToastContainer } from "./components/ui/TaskToastContainer";
+import { WelcomeOnboardingCard } from "./components/ui/WelcomeOnboardingCard";
 import { WorkspaceExplorer } from "./components/ui/WorkspaceExplorer";
 import { apiFetch } from "./lib/api";
 import { useEventSocket } from "./hooks/useEventSocket";
@@ -52,6 +53,22 @@ function AuthenticatedWorkspace() {
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toastTask, setToastTask] = useState<TaskDetailItem | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("agent-office.onboardingDismissed") !== "1";
+    } catch {
+      return true;
+    }
+  });
+
+  const dismissOnboarding = () => {
+    setShowOnboarding(false);
+    try {
+      window.localStorage.setItem("agent-office.onboardingDismissed", "1");
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("agent-office.sidebarCollapsed") === "1";
@@ -213,6 +230,14 @@ function AuthenticatedWorkspace() {
                 <AgentDevPanel />
                 <OfficeCustomizer />
                 <ReplayControls />
+                {showOnboarding && (
+                  <WelcomeOnboardingCard
+                    onStartFirstTask={() => {
+                      setNewTaskOpen(true);
+                    }}
+                    onDismiss={dismissOnboarding}
+                  />
+                )}
                 <OfficeStatusBar
                   connectionStatus={status}
                   onInspectTask={(taskId) => {

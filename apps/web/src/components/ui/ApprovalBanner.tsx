@@ -91,13 +91,13 @@ export function ApprovalBanner() {
 
       <p className="text-xs text-slate-300">
         <span className="font-semibold text-white">{agentName}</span>{" "}
-        {isTokenBudget ? (
-          "đang tạm dừng do chạm hạn mức token."
-        ) : (
-          <>
-            muốn thực thi công cụ <span className="font-mono text-amber-300">{current.tool}</span>:
-          </>
-        )}
+        {isTokenBudget
+          ? "đang tạm dừng vì sắp vượt mức xử lý đã chọn."
+          : current.tool === "write_file"
+            ? "muốn cập nhật nội dung một tệp đã có:"
+            : current.tool === "run_command"
+              ? "muốn chạy một lệnh kiểm tra trong Workspace:"
+              : "cần bạn xác nhận thao tác sau:"}
       </p>
 
       <div className="mt-2 rounded-lg border border-slate-700 bg-[#0F141B] px-2.5 py-2 font-mono text-[11px] text-slate-200">

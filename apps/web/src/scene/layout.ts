@@ -65,7 +65,7 @@ export const DESKS: readonly DeskConfig[] = [
   { id: "work-desk-2", anchorId: "desk-2", position: [6.8, 0, 0.8], rotationY: -Math.PI / 2, screenColor: "#5BD68A", roleLabel: "CODER" },
   { id: "work-desk-3", anchorId: "desk-3", position: [-1.5, 0, 4.0], rotationY: 0, screenColor: "#4C8DF6", roleLabel: "RESEARCH" },
   { id: "work-desk-4", anchorId: "desk-4", position: [1.4, 0, 1.8], rotationY: 0, screenColor: "#EC4899", roleLabel: "REVIEWER" },
-  { id: "work-desk-5", anchorId: "desk-5", position: [5.6, 0, -4.5], rotationY: 0, screenColor: "#F59E0B", roleLabel: "GIÁM ĐỐC" },
+  { id: "work-desk-5", anchorId: "desk-5", position: [5.6, 0, -4.5], rotationY: 0, screenColor: "#F59E0B", roleLabel: "MANAGER" },
 ];
 
 export const MEETING_TABLE: PlacedItem = {
@@ -139,7 +139,7 @@ export const RUGS: readonly RugConfig[] = [
   { id: "rug-coder", position: [6.55, 0.01, 0.8], size: [2.4, 2.7], color: "#141A24", borderColor: "#5BD68A", label: "LẬP TRÌNH" },
   { id: "rug-research", position: [-1.5, 0.01, 4.25], size: [2.7, 2.4], color: "#141A24", borderColor: "#4C8DF6", label: "NGHIÊN CỨU" },
   { id: "rug-reviewer", position: [1.4, 0.01, 2.05], size: [2.7, 2.4], color: "#141A24", borderColor: "#EC4899", label: "ĐÁNH GIÁ" },
-  { id: "rug-director", position: [5.6, 0.01, -4.15], size: [3.2, 2.6], color: "#141A24", borderColor: "#F59E0B", label: "GIÁM ĐỐC" },
+  { id: "rug-director", position: [5.6, 0.01, -4.15], size: [3.2, 2.6], color: "#141A24", borderColor: "#F59E0B", label: "MANAGER" },
   { id: "rug-meeting", position: [-5.4, 0.01, -4.8], size: [3.8, 3.0], color: "#1B2230" },
   { id: "rug-kitchen", position: [0.3, 0.01, -5.35], size: [3.2, 2.7], color: "#94A3B8" },
 ];

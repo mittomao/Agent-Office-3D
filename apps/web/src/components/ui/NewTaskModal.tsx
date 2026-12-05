@@ -1,4 +1,4 @@
-import { ArrowRight, Folder, Send, Sparkles, X } from "lucide-react";
+import { ArrowRight, Folder, Send, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
@@ -13,41 +13,42 @@ interface TaskTemplate {
 
 const TASK_TEMPLATES: readonly TaskTemplate[] = [
   {
-    label: "Trang Web / UI tĩnh",
+    label: "Tạo Trang Giới Thiệu Web",
     title: "Tạo trang Landing Page",
-    description: "Tạo 1 trang HTML tĩnh hiện đại, responsive, dùng CSS gọn nhẹ.",
+    description: "Tạo một trang web giới thiệu hiện đại, đẹp mắt và tương thích điện thoại.",
     priority: "normal",
     tokenBudget: 40_000,
   },
   {
-    label: "Tra cứu & Báo cáo (.md)",
+    label: "Tra cứu & Lập Báo Cáo",
     title: "Tra cứu & Tổng hợp thông tin",
     description:
-      "Tìm kiếm thông tin mới nhất về chủ đề yêu cầu, trích dẫn nguồn rõ ràng và lưu báo cáo ra tệp markdown (.md).",
+      "Tìm kiếm thông tin mới nhất về chủ đề yêu cầu, trích dẫn nguồn rõ ràng và trình bày thành báo cáo dễ đọc.",
     priority: "normal",
     tokenBudget: 30_000,
   },
   {
-    label: "Viết & Kiểm thử Code",
-    title: "Viết module tiện ích",
-    description: "Thiết kế, cài đặt mã nguồn sạch kèm kiểm thử cơ bản trong workspace.",
+    label: "Viết Kế Hoạch / Nội Dung",
+    title: "Lập kế hoạch & Soạn nội dung",
+    description:
+      "Xây dựng kế hoạch chi tiết, nội dung truyền thông hoặc tài liệu trình bày rõ ràng theo yêu cầu.",
     priority: "normal",
     tokenBudget: 40_000,
   },
   {
-    label: "Chiến lược (Quan trọng)",
+    label: "Chiến Lược (Họp Manager)",
     title: "Đánh giá & Lập kế hoạch tổng thể",
     description:
-      "Họp nhóm cùng Giám đốc để phân tích yêu cầu, đánh giá rủi ro và lập tài liệu triển khai chi tiết.",
+      "Họp nhóm cùng Manager để phân tích yêu cầu, đánh giá rủi ro và lập tài liệu triển khai chi tiết.",
     priority: "important",
     tokenBudget: 60_000,
   },
 ];
 
-const BUDGET_PRESETS: readonly { label: string; value: number }[] = [
-  { label: "Nhẹ (20K)", value: 20_000 },
-  { label: "Chuẩn (40K)", value: 40_000 },
-  { label: "Lớn (80K)", value: 80_000 },
+const BUDGET_PRESETS: readonly { label: string; sub: string; value: number }[] = [
+  { label: "Gọn nhẹ", sub: "Tác vụ nhanh", value: 20_000 },
+  { label: "Tiêu chuẩn", sub: "Phổ biến nhất", value: 40_000 },
+  { label: "Chuyên sâu", sub: "Nội dung dài", value: 80_000 },
 ];
 
 const SEARCH_KEYWORDS_RE =
@@ -85,6 +86,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
   const [tokenBudget, setTokenBudget] = useState(40_000);
+  const [showAdvancedBudget, setShowAdvancedBudget] = useState(false);
   const [watchInOffice, setWatchInOffice] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("agent-office.watchInOfficeAfterCreate") === "1";
@@ -317,7 +319,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
                     : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-600"
                 }`}
               >
-                Quan trọng (Giám đốc)
+                Quan trọng (Manager)
               </button>
             </div>
           </div>
@@ -346,18 +348,26 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
             </div>
           </div>
 
-          {/* Token budget with presets & cost estimate */}
+          {/* Processing depth presets + optional advanced token slider */}
           <div>
             <div className="mb-1.5 flex items-center justify-between text-xs text-slate-300">
-              <span>Ngân sách Token tối đa</span>
-              <span className="flex items-center gap-2 font-mono">
-                <span className="text-[#4C8DF6]">{tokenBudget.toLocaleString("en-US")}</span>
-                <span className="text-[11px] text-slate-400">
-                  (~${estimatedMaxUsd.toFixed(3)} tối đa)
+              <span>Mức độ xử lý</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdvancedBudget((v) => !v);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-[#4C8DF6]"
+              >
+                <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {showAdvancedBudget
+                    ? "Ẩn nâng cao"
+                    : `Tùy chỉnh (~$${estimatedMaxUsd.toFixed(3)})`}
                 </span>
-              </span>
+              </button>
             </div>
-            <div className="mb-2 flex gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {BUDGET_PRESETS.map((preset) => {
                 const active = tokenBudget === preset.value;
                 return (
@@ -367,30 +377,41 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
                     onClick={() => {
                       setTokenBudget(preset.value);
                     }}
-                    className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
+                    className={`rounded-xl border px-2 py-1.5 text-center transition ${
                       active
                         ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
-                        : "border-slate-800 bg-[#0F141B] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                        : "border-slate-800 bg-[#0F141B] text-slate-300 hover:border-slate-700 hover:text-white"
                     }`}
                   >
-                    {preset.label}
+                    <div className="text-[11px] font-semibold">{preset.label}</div>
+                    <div className="text-[10px] opacity-75">{preset.sub}</div>
                   </button>
                 );
               })}
             </div>
-            <input
-              id="task-budget"
-              type="range"
-              min={5000}
-              max={100000}
-              step={5000}
-              value={tokenBudget}
-              onChange={(e) => {
-                setTokenBudget(Number(e.target.value));
-              }}
-              aria-label="Ngân sách Token tối đa"
-              className="w-full accent-[#4C8DF6]"
-            />
+            {showAdvancedBudget && (
+              <div className="mt-2.5 rounded-xl border border-slate-800 bg-[#0F141B] p-2.5">
+                <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Giới hạn Token tối đa</span>
+                  <span className="font-mono text-[#4C8DF6]">
+                    {tokenBudget.toLocaleString("en-US")} (~${estimatedMaxUsd.toFixed(3)})
+                  </span>
+                </div>
+                <input
+                  id="task-budget"
+                  type="range"
+                  min={5000}
+                  max={100000}
+                  step={5000}
+                  value={tokenBudget}
+                  onChange={(e) => {
+                    setTokenBudget(Number(e.target.value));
+                  }}
+                  aria-label="Ngân sách Token tối đa"
+                  className="w-full accent-[#4C8DF6]"
+                />
+              </div>
+            )}
           </div>
 
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">

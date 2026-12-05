@@ -11,7 +11,7 @@ describe("packages/protocol", () => {
     it("parses a valid agent profile", () => {
       const profile = AgentProfileSchema.parse({
         id: "agent-director",
-        name: "Giám đốc",
+        name: "Manager",
         role: "director",
         color: "#F59E0B",
         deskId: "desk-5",

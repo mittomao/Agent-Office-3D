@@ -15,14 +15,18 @@ export function AgentDevPanel() {
   const [speechDraft, setSpeechDraft] = useState("Đã hoàn thành bước hiện tại!");
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
       if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
       ) {
         return;
       }
-      if (event.key === "d" || event.key === "D") {
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "d" || event.key === "D")) {
         setOpen((prev) => !prev);
       }
     };
@@ -32,18 +36,8 @@ export function AgentDevPanel() {
     };
   }, []);
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          setOpen(true);
-        }}
-        className="fixed bottom-14 right-4 z-30 rounded-xl border border-slate-700 bg-[#1A212C]/90 px-3.5 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur transition hover:border-[#4C8DF6] hover:text-[#4C8DF6]"
-      >
-        Bảng điều khiển (D)
-      </button>
-    );
+  if (!import.meta.env.DEV || !open) {
+    return null;
   }
 
   const sendTo = (anchor: AnchorId) => {

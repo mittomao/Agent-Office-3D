@@ -208,7 +208,7 @@ export function createTaskOrchestrator(
           agentId: leadAgent,
           text:
             task.priority === "important"
-              ? `Giám đốc trực tiếp phê duyệt việc quan trọng: ${task.title}`
+              ? `Manager trực tiếp phê duyệt việc quan trọng: ${task.title}`
               : `Đã nhận nhiệm vụ: ${task.title}`,
         });
         if (task.priority === "important") {
