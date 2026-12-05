@@ -196,6 +196,42 @@ export async function searchSafeText(
   return matches;
 }
 
+export function sanitizeTaskFolderName(title: string, fallbackId: string): string {
+  const cleaned = title
+    .replace(/[/\\:*?"<>|\0]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+|\.+$/g, "")
+    .trim()
+    .slice(0, 80)
+    .trim();
+
+  if (!cleaned || cleaned.toLowerCase() === "users") {
+    return fallbackId;
+  }
+  return cleaned;
+}
+
+const EXPLICIT_PATH_OVERRIDE_RE =
+  /(?:^|[\s"'`([,])([a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+)|thư mục gốc|root folder|root dir|lưu vào thư mục|lưu ở thư mục|lưu tại thư mục|save (?:in|to|into) (?:folder|dir|directory)/i;
+
+export function hasExplicitPathOverride(text: string): boolean {
+  return EXPLICIT_PATH_OVERRIDE_RE.test(text);
+}
+
+export function applyDefaultOutputFolder(
+  rawPath: string,
+  defaultOutputFolder: string,
+): string {
+  const normalized = rawPath.trim().replace(/^\/+/, "").replace(/^\.\//, "");
+  if (!normalized) return normalized;
+  const prefix = `${defaultOutputFolder}/`;
+  if (normalized === defaultOutputFolder || normalized.startsWith(prefix)) {
+    return normalized;
+  }
+  return `${prefix}${normalized}`;
+}
+
 export function resolveUserWorkspaceRoot(baseWorkspaceRoot: string, userId?: string): string {
   const safeBase = ensureWorkspaceRoot(baseWorkspaceRoot);
   if (!userId || userId === "user-demo") {

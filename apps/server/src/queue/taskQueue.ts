@@ -8,8 +8,10 @@ import type { ServerConfig } from "../config.js";
 import type { OfficeStore } from "../db/eventStore.js";
 import { MemoryStore } from "../db/memoryStore.js";
 import {
+  hasExplicitPathOverride,
   resolveSafePath,
   resolveUserWorkspaceRoot,
+  sanitizeTaskFolderName,
   writeSafeFile,
 } from "../tools/workspaceSandbox.js";
 
@@ -263,6 +265,13 @@ export function createTaskOrchestrator(
       }
 
       const taskWorkspaceRoot = resolveUserWorkspaceRoot(config.workspaceRoot, task.userId);
+      const defaultOutputFolder = sanitizeTaskFolderName(task.title, task.id);
+      const allowCustomPath = hasExplicitPathOverride(
+        `${task.description} ${followUpInstruction ?? ""}`,
+      );
+      const outputFolderRule = allowCustomPath
+        ? `Output folder note: The user may have specified a custom path/folder; follow their explicit path. Otherwise save files inside "${defaultOutputFolder}/".`
+        : `Default output folder: "${defaultOutputFolder}/". Save ALL newly created files inside "${defaultOutputFolder}/" (e.g., "${defaultOutputFolder}/index.html" or "${defaultOutputFolder}/report.md").`;
       // Hydrate persisted workspace files from DB to disk (critical after ephemeral PROD container restarts)
       try {
         const persistedFiles = await store.listWorkspaceFiles(task.userId);
@@ -339,7 +348,7 @@ export function createTaskOrchestrator(
           taskId,
           userId: task.userId,
           role: "planner",
-          prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}${executiveBrief ? `\nDirector guidance:\n${compactContext(executiveBrief, 1800)}` : ""}${memoryContext}\nCreate a concise plan.`,
+          prompt: `Task: ${task.title}\nDetails: ${task.description || "None"}\n${outputFolderRule}${executiveBrief ? `\nDirector guidance:\n${compactContext(executiveBrief, 1800)}` : ""}${memoryContext}\nCreate a concise plan.`,
           apiKey: config.geminiApiKey,
           model: getModel("planner"),
           modelResolver,
@@ -412,8 +421,8 @@ export function createTaskOrchestrator(
           : "";
         const compactPlan = compactContext(resolvedPlan, 2500);
         const coderPrompt = followUpInstruction
-          ? `Follow-up change request for task "${task.title}":\n${followUpInstruction}\n\nOriginal plan:\n${compactPlan}${researchSection}\n\nInspect existing workspace files and apply the requested changes cleanly.`
-          : `Implement this plan for task "${task.title}":\n${compactPlan}${researchSection}`;
+          ? `Follow-up change request for task "${task.title}":\n${followUpInstruction}\n\n${outputFolderRule}\n\nOriginal plan:\n${compactPlan}${researchSection}\n\nInspect existing workspace files and apply the requested changes cleanly.`
+          : `Implement this plan for task "${task.title}":\n${compactPlan}\n\n${outputFolderRule}${researchSection}`;
         codeResult = await runAgentTurn({
           taskId,
           userId: task.userId,
@@ -425,6 +434,8 @@ export function createTaskOrchestrator(
           workspaceRoot: taskWorkspaceRoot,
           store,
           budget,
+          defaultOutputFolder,
+          enforceDefaultFolder: !allowCustomPath,
         });
         checkpoint.codeResult = codeResult;
       }

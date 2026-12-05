@@ -7,6 +7,7 @@ import {
   requestToolApproval,
 } from "../tools/approvalGate.js";
 import { executeSandboxedTool, TOOL_DECLARATIONS, type ToolName } from "../tools/registry.js";
+import { applyDefaultOutputFolder } from "../tools/workspaceSandbox.js";
 import { BudgetExceededError, estimateTokenCostUsd, type TaskBudgetTracker } from "./budget.js";
 import { getGenAiClient } from "./genaiClient.js";
 import type { ModelResolver } from "./modelResolver.js";
@@ -48,6 +49,8 @@ export interface RunAgentTurnParams {
   store: OfficeStore;
   budget: TaskBudgetTracker;
   maxSteps?: number;
+  defaultOutputFolder?: string;
+  enforceDefaultFolder?: boolean;
 }
 
 async function assertOrExtendBudget(
@@ -236,6 +239,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
     workspaceRoot,
     store,
     budget,
+    defaultOutputFolder,
+    enforceDefaultFolder = false,
   } = params;
 
   const roleDef = AGENT_ROLES[role];
@@ -347,6 +352,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<string> 
         apiKey,
         activeModel,
         trackTurnUsage,
+        enforceDefaultFolder ? defaultOutputFolder : undefined,
       );
       contents.push({ role: "user", parts: responseParts });
       await store.appendEvent(taskId, { type: "agent.state", agentId, state: "thinking" });
@@ -431,6 +437,7 @@ async function executeCalls(
   apiKey: string,
   model: string,
   onTrackTurnUsage: (inTok: number, outTok: number, usedModel: string) => void,
+  enforcedOutputFolder?: string,
 ) {
   const parts = [];
   const toolOptions = {
@@ -453,13 +460,26 @@ async function executeCalls(
   const executeSingleCall = async (call: FunctionCall) => {
     await assertOrExtendBudget(taskId, agentId, store, budget);
     const toolName = call.name ?? "unknown";
-    const filePathArg =
+    const rawFilePathArg =
       call.args &&
       typeof call.args === "object" &&
       "path" in call.args &&
       typeof call.args.path === "string"
         ? call.args.path.trim().replace(/^\/+/, "").replace(/^\.\//, "")
         : null;
+    const filePathArg =
+      toolName === "write_file" && rawFilePathArg && enforcedOutputFolder
+        ? applyDefaultOutputFolder(rawFilePathArg, enforcedOutputFolder)
+        : rawFilePathArg;
+    const effectiveArgs =
+      toolName === "write_file" &&
+      filePathArg &&
+      rawFilePathArg &&
+      filePathArg !== rawFilePathArg &&
+      call.args &&
+      typeof call.args === "object"
+        ? { ...call.args, path: filePathArg }
+        : call.args;
     await store.appendEvent(taskId, {
       type: "tool.call",
       agentId,
@@ -474,7 +494,7 @@ async function executeCalls(
     let result: Record<string, unknown>;
     try {
       const approvalCheck = allowedTools.includes(toolName as ToolName)
-        ? needsToolApproval(toolName, call.args, workspaceRoot)
+        ? needsToolApproval(toolName, effectiveArgs, workspaceRoot)
         : { required: false as const };
 
       if (approvalCheck.required) {
@@ -492,7 +512,7 @@ async function executeCalls(
           await store.appendEvent(taskId, { type: "agent.state", agentId, state: "working" });
           result = await executeSandboxedTool(
             toolName,
-            call.args,
+            effectiveArgs,
             allowedTools,
             workspaceRoot,
             toolOptions,
@@ -501,7 +521,7 @@ async function executeCalls(
       } else {
         result = await executeSandboxedTool(
           toolName,
-          call.args,
+          effectiveArgs,
           allowedTools,
           workspaceRoot,
           toolOptions,

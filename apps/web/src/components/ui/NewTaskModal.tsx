@@ -15,7 +15,7 @@ const TASK_TEMPLATES: readonly TaskTemplate[] = [
     label: "Trang Web / UI tĩnh",
     title: "Tạo trang Landing Page",
     description:
-      "Tạo 1 trang HTML tĩnh hiện đại, responsive, dùng CSS gọn nhẹ và lưu vào web/index.html.",
+      "Tạo 1 trang HTML tĩnh hiện đại, responsive, dùng CSS gọn nhẹ.",
     priority: "normal",
     tokenBudget: 40_000,
   },

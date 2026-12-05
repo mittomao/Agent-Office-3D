@@ -4,8 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveRoute } from "../queue/taskQueue.js";
 import {
+  applyDefaultOutputFolder,
+  hasExplicitPathOverride,
   listSafeFilesRecursive,
   resolveUserWorkspaceRoot,
+  sanitizeTaskFolderName,
   searchSafeText,
 } from "../tools/workspaceSandbox.js";
 
@@ -70,5 +73,25 @@ describe("dynamic role routing & workspace search", () => {
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
+  });
+
+  it("sanitizes task folder names, detects explicit overrides, and prefixes default output paths", () => {
+    expect(sanitizeTaskFolderName("Tạo Landing Spa", "task-1")).toBe("Tạo Landing Spa");
+    expect(sanitizeTaskFolderName("Báo cáo: Giá vàng / 2026?", "task-2")).toBe(
+      "Báo cáo Giá vàng 2026",
+    );
+    expect(sanitizeTaskFolderName("users", "task-3")).toBe("task-3");
+    expect(sanitizeTaskFolderName("...", "task-4")).toBe("task-4");
+
+    expect(hasExplicitPathOverride("Tạo trang web giới thiệu spa đẹp mắt")).toBe(false);
+    expect(hasExplicitPathOverride("Tạo trang web và lưu vào bi-a/index.html")).toBe(true);
+    expect(hasExplicitPathOverride("Lưu ở thư mục gốc")).toBe(true);
+
+    expect(applyDefaultOutputFolder("index.html", "Tạo Landing Spa")).toBe(
+      "Tạo Landing Spa/index.html",
+    );
+    expect(applyDefaultOutputFolder("Tạo Landing Spa/styles.css", "Tạo Landing Spa")).toBe(
+      "Tạo Landing Spa/styles.css",
+    );
   });
 });
