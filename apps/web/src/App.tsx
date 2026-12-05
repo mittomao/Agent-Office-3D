@@ -296,8 +296,8 @@ function AuthenticatedWorkspace() {
         onClose={() => {
           setNewTaskOpen(false);
         }}
-        onCreated={() => {
-          setActiveTab("tasks");
+        onCreated={({ watchInOffice }) => {
+          setActiveTab(watchInOffice ? "office" : "tasks");
         }}
       />
     </>

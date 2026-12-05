@@ -1,6 +1,7 @@
-import { Send, Sparkles, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, Folder, Send, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 
 interface TaskTemplate {
   label: string;
@@ -14,8 +15,7 @@ const TASK_TEMPLATES: readonly TaskTemplate[] = [
   {
     label: "Trang Web / UI tĩnh",
     title: "Tạo trang Landing Page",
-    description:
-      "Tạo 1 trang HTML tĩnh hiện đại, responsive, dùng CSS gọn nhẹ.",
+    description: "Tạo 1 trang HTML tĩnh hiện đại, responsive, dùng CSS gọn nhẹ.",
     priority: "normal",
     tokenBudget: 40_000,
   },
@@ -44,35 +44,68 @@ const TASK_TEMPLATES: readonly TaskTemplate[] = [
   },
 ];
 
+const BUDGET_PRESETS: readonly { label: string; value: number }[] = [
+  { label: "Nhẹ (20K)", value: 20_000 },
+  { label: "Chuẩn (40K)", value: 40_000 },
+  { label: "Lớn (80K)", value: 80_000 },
+];
+
+const SEARCH_KEYWORDS_RE =
+  /\b(search|research|lookup|find|investigate|compare|trend|trends|news|price|prices)\b|tìm kiếm|tìm hiểu|tra cứu|nghiên cứu|tổng hợp|so sánh|giá vàng|tin tức|mới nhất|xu hướng/i;
+
+const EXPLICIT_PATH_OVERRIDE_RE =
+  /(?:^|[\s"'`([,])([a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+)|thư mục gốc|root folder|root dir|lưu vào thư mục|lưu ở thư mục|lưu tại thư mục|save (?:in|to|into) (?:folder|dir|directory)/i;
+
+function sanitizeFolderPreview(rawTitle: string): string {
+  const cleaned = rawTitle
+    .replace(/[/\\:*?"<>|\0]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+|\.+$/g, "")
+    .trim()
+    .slice(0, 80)
+    .trim();
+  if (!cleaned || cleaned.toLowerCase() === "users") return "";
+  return cleaned;
+}
+
+export interface NewTaskCreatedOptions {
+  watchInOffice: boolean;
+}
+
 interface NewTaskModalProps {
   open: boolean;
   onClose: () => void;
-  onCreated?: () => void;
+  onCreated?: (options: NewTaskCreatedOptions) => void;
 }
 
 export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
+  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
-  const [tokenBudget, setTokenBudget] = useState(40000);
+  const [tokenBudget, setTokenBudget] = useState(40_000);
+  const [watchInOffice, setWatchInOffice] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("agent-office.watchInOfficeAfterCreate") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, onClose]);
+  const toggleWatchInOffice = (checked: boolean) => {
+    setWatchInOffice(checked);
+    try {
+      window.localStorage.setItem("agent-office.watchInOfficeAfterCreate", checked ? "1" : "0");
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
-  if (!open) return null;
-
-  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
+  const submitTask = useCallback(async () => {
     if (!title.trim() || submitting) return;
     setSubmitting(true);
     setError(null);
@@ -93,13 +126,57 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
       }
       setTitle("");
       setDescription("");
-      onCreated?.();
+      setSelectedTemplate(null);
+      onCreated?.({ watchInOffice });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đã xảy ra lỗi");
     } finally {
       setSubmitting(false);
     }
+  }, [title, description, priority, tokenBudget, submitting, watchInOffice, onCreated, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        void submitTask();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onClose, submitTask]);
+
+  const folderPreview = useMemo(() => sanitizeFolderPreview(title), [title]);
+  const hasCustomPath = useMemo(() => EXPLICIT_PATH_OVERRIDE_RE.test(description), [description]);
+
+  const expectedPipeline = useMemo(() => {
+    const needResearch = SEARCH_KEYWORDS_RE.test(`${title} ${description}`);
+    const ids: string[] = [];
+    if (priority === "important") ids.push("director");
+    ids.push("planner");
+    if (needResearch) ids.push("research");
+    ids.push("coder", "reviewer");
+    return ids
+      .map((id) => AGENT_PROFILES.find((a) => a.id === id))
+      .filter((a): a is NonNullable<typeof a> => Boolean(a));
+  }, [title, description, priority]);
+
+  // Blended estimate (~$0.30 / 1M tokens for Gemini Flash tier)
+  const estimatedMaxUsd = (tokenBudget / 1_000_000) * 0.3;
+
+  if (!open) return null;
+
+  const handleSubmit = (event: React.FormEvent): void => {
+    event.preventDefault();
+    void submitTask();
   };
 
   return (
@@ -109,7 +186,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
       aria-labelledby="new-task-modal-title"
       className="animate-fade-in fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
     >
-      <div className="animate-scale-in w-full max-w-lg rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
+      <div className="animate-scale-in max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="new-task-modal-title" className="text-base font-bold">
             Giao việc mới cho AI Agent
@@ -133,36 +210,40 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
           </div>
         )}
 
-        <div className="mb-3">
+        {/* 2x2 Quick Templates */}
+        <div className="mb-4">
           <div className="mb-1.5 flex items-center gap-1 text-[11px] font-medium text-slate-400">
             <Sparkles className="h-3 w-3 text-[#4C8DF6]" aria-hidden="true" />
             <span>Mẫu giao việc nhanh:</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {TASK_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.label}
-                type="button"
-                onClick={() => {
-                  setTitle(tpl.title);
-                  setDescription(tpl.description);
-                  setPriority(tpl.priority);
-                  setTokenBudget(tpl.tokenBudget);
-                }}
-                className="rounded-lg border border-slate-700 bg-[#0F141B] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-[#4C8DF6] hover:text-white"
-              >
-                {tpl.label}
-              </button>
-            ))}
+          <div className="grid grid-cols-2 gap-2">
+            {TASK_TEMPLATES.map((tpl) => {
+              const active = selectedTemplate === tpl.label;
+              return (
+                <button
+                  key={tpl.label}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTemplate(tpl.label);
+                    setTitle(tpl.title);
+                    setDescription(tpl.description);
+                    setPriority(tpl.priority);
+                    setTokenBudget(tpl.tokenBudget);
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-left text-[11px] font-medium transition ${
+                    active
+                      ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#7eb2ff]"
+                      : "border-slate-700/80 bg-[#0F141B] text-slate-300 hover:border-slate-500 hover:text-white"
+                  }`}
+                >
+                  {tpl.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            void handleSubmit(e);
-          }}
-          className="space-y-4"
-        >
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="task-title" className="mb-1.5 block text-xs font-medium text-slate-300">
               Tiêu đề công việc
@@ -175,9 +256,22 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
               onChange={(e) => {
                 setTitle(e.target.value);
               }}
-              placeholder="Ví dụ: Viết unit test cho module giỏ hàng"
-              className="w-full rounded-lg border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
+              placeholder="Ví dụ: Tạo Landing Spa"
+              className="w-full rounded-xl border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
             />
+            {(folderPreview || hasCustomPath) && (
+              <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Folder className="h-3 w-3 shrink-0 text-[#F59E0B]" aria-hidden="true" />
+                {hasCustomPath ? (
+                  <span>Lưu theo đường dẫn tùy chỉnh trong mô tả</span>
+                ) : (
+                  <span className="truncate">
+                    Lưu tự động vào:{" "}
+                    <span className="font-mono text-slate-200">{folderPreview}/</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div>
@@ -191,8 +285,8 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
               onChange={(e) => {
                 setDescription(e.target.value);
               }}
-              placeholder="Yêu cầu cụ thể hoặc phạm vi thư mục..."
-              className="w-full rounded-lg border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
+              placeholder="Yêu cầu cụ thể hoặc đường dẫn thư mục riêng nếu muốn ghi đè..."
+              className="w-full rounded-xl border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
             />
           </div>
 
@@ -204,7 +298,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
                 onClick={() => {
                   setPriority("normal");
                 }}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
                   priority === "normal"
                     ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
                     : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-600"
@@ -217,7 +311,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
                 onClick={() => {
                   setPriority("important");
                 }}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
                   priority === "important"
                     ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#F59E0B]"
                     : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-600"
@@ -228,11 +322,62 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
             </div>
           </div>
 
+          {/* Expected agent pipeline preview */}
+          <div className="rounded-xl border border-slate-800 bg-[#0F141B]/70 px-3 py-2">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Đội ngũ dự kiến tham gia
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {expectedPipeline.map((agent, idx) => (
+                <div key={`${agent.id}-${String(idx)}`} className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#1A212C] px-2 py-0.5 text-[11px] font-medium text-slate-200">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: agent.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{agent.name}</span>
+                  </span>
+                  {idx < expectedPipeline.length - 1 && (
+                    <ArrowRight className="h-3 w-3 text-slate-600" aria-hidden="true" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Token budget with presets & cost estimate */}
           <div>
-            <label htmlFor="task-budget" className="mb-1.5 flex justify-between text-xs text-slate-300">
+            <div className="mb-1.5 flex items-center justify-between text-xs text-slate-300">
               <span>Ngân sách Token tối đa</span>
-              <span className="font-mono text-[#4C8DF6]">{tokenBudget.toLocaleString("en-US")}</span>
-            </label>
+              <span className="flex items-center gap-2 font-mono">
+                <span className="text-[#4C8DF6]">{tokenBudget.toLocaleString("en-US")}</span>
+                <span className="text-[11px] text-slate-400">
+                  (~${estimatedMaxUsd.toFixed(3)} tối đa)
+                </span>
+              </span>
+            </div>
+            <div className="mb-2 flex gap-1.5">
+              {BUDGET_PRESETS.map((preset) => {
+                const active = tokenBudget === preset.value;
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    onClick={() => {
+                      setTokenBudget(preset.value);
+                    }}
+                    className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
+                      active
+                        ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
+                        : "border-slate-800 bg-[#0F141B] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
             <input
               id="task-budget"
               type="range"
@@ -243,25 +388,41 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
               onChange={(e) => {
                 setTokenBudget(Number(e.target.value));
               }}
+              aria-label="Ngân sách Token tối đa"
               className="w-full accent-[#4C8DF6]"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={watchInOffice}
+              onChange={(e) => {
+                toggleWatchInOffice(e.target.checked);
+              }}
+              className="h-3.5 w-3.5 rounded accent-[#4C8DF6]"
+            />
+            <span>Xem trực tiếp trên Văn phòng 3D sau khi giao</span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-700 bg-[#0F141B] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-slate-500"
+              className="rounded-xl border border-slate-700 bg-[#0F141B] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-slate-500"
             >
               Hủy
             </button>
             <button
               type="submit"
-              disabled={submitting || title.trim().length === 0}
-              className="flex items-center gap-1.5 rounded-lg bg-[#4C8DF6] px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-[#6aa1fa] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] disabled:opacity-50"
+              disabled={submitting || !title.trim()}
+              className="flex items-center gap-2 rounded-xl bg-[#4C8DF6] px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-[#6aa1fa] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{submitting ? "Đang gửi..." : "Giao việc"}</span>
+              <span>{submitting ? "Đang giao..." : "Giao việc"}</span>
+              <kbd className="rounded bg-slate-950/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-950/80">
+                ⌘↵
+              </kbd>
             </button>
           </div>
         </form>
