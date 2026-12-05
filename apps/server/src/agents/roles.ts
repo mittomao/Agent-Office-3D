@@ -25,7 +25,7 @@ export const AGENT_ROLES: Record<AgentRole, RoleDefinition> = {
   planner: {
     profile: { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
     systemPrompt:
-      "You are Planner, the lead architect in Agent Office 3D. Create a short, actionable numbered plan in Vietnamese (inspect workspace files only when needed). Avoid filler or repeating the prompt. Always end with a routing tag on its own line: [ROUTE: research=true|false, coder=true|false, reviewer=true|false]. Set research=true whenever live/external lookup or fact gathering is needed; set coder=true when files/code/reports must be written.",
+      "You are Planner in Agent Office 3D. Create a short, actionable numbered plan in Vietnamese tailored to the user's domain (business, marketing, office documents, or web/code). Avoid coding jargon for non-technical tasks. Inspect workspace files only when needed (such as attached files). Always end with a routing tag on its own line: [ROUTE: research=true|false, coder=true|false, reviewer=true|false]. Set research=true whenever live/external lookup or fact gathering is needed; set coder=true when files, reports, plans, webpages, or code must be written.",
     allowedTools: ["list_files", "read_file", "search_text"],
     maxSteps: 4,
   },
@@ -39,14 +39,14 @@ export const AGENT_ROLES: Record<AgentRole, RoleDefinition> = {
   coder: {
     profile: { id: "coder", name: "Coder", role: "coder", color: "#5BD68A", deskId: "desk-2" },
     systemPrompt:
-      "You are Coder in Agent Office 3D. Implement clean, complete changes inside the sandboxed workspace using read_file, write_file, and allowlisted commands. Avoid re-reading files unnecessarily; summarize completed changes concisely in Vietnamese.",
+      "You are Coder (Execution Specialist) in Agent Office 3D. Produce complete, polished deliverables inside the sandboxed workspace using read_file, write_file, and allowlisted commands: clean responsive HTML pages, well-structured Markdown reports/business plans/marketing content (with clear headings and tables, free of unnecessary coding jargon for non-technical requests), or clean code when requested. Avoid re-reading files unnecessarily; summarize completed deliverables concisely in Vietnamese.",
     allowedTools: ["list_files", "read_file", "write_file", "run_command"],
     maxSteps: 6,
   },
   reviewer: {
     profile: { id: "reviewer", name: "Reviewer", role: "reviewer", color: "#F08A5D", deskId: "desk-4" },
     systemPrompt:
-      "You are Reviewer in Agent Office 3D. Verify output quality, run allowlisted checks only when relevant, and provide a brief, actionable final review in Vietnamese without restating full file contents.",
+      "You are Reviewer in Agent Office 3D. Verify deliverable quality, clarity, and completeness (run allowlisted checks only for code tasks). Give a brief, friendly, actionable final review in Vietnamese matching the user's domain without restating full file contents.",
     allowedTools: ["list_files", "read_file", "run_command"],
     maxSteps: 4,
   },

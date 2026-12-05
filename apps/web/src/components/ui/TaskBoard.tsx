@@ -24,43 +24,49 @@ const COLUMNS: readonly {
   accentClass: string;
   emptyHint: string;
 }[] = [
-  {
-    status: "todo",
-    label: "Cần làm",
-    badgeClass: "bg-slate-700/60 text-slate-200",
-    accentClass: "bg-slate-500/70",
-    emptyHint: "Chưa có tác vụ chờ",
-  },
-  {
-    status: "running",
-    label: "Đang chạy",
-    badgeClass: "bg-[#4C8DF6]/20 text-[#4C8DF6]",
-    accentClass: "bg-[#4C8DF6]",
-    emptyHint: "Không có tác vụ đang chạy",
-  },
-  {
-    status: "done",
-    label: "Hoàn thành",
-    badgeClass: "bg-[#5BD68A]/20 text-[#5BD68A]",
-    accentClass: "bg-[#5BD68A]",
-    emptyHint: "Chưa có tác vụ hoàn thành",
-  },
-  {
-    status: "failed",
-    label: "Thất bại",
-    badgeClass: "bg-rose-500/20 text-rose-300",
-    accentClass: "bg-rose-500",
-    emptyHint: "Không có tác vụ lỗi",
-  },
-];
+    {
+      status: "todo",
+      label: "Cần làm",
+      badgeClass: "bg-slate-700/60 text-slate-200",
+      accentClass: "bg-slate-500/70",
+      emptyHint: "Chưa có tác vụ chờ",
+    },
+    {
+      status: "running",
+      label: "Đang chạy",
+      badgeClass: "bg-[#4C8DF6]/20 text-[#4C8DF6]",
+      accentClass: "bg-[#4C8DF6]",
+      emptyHint: "Không có tác vụ đang chạy",
+    },
+    {
+      status: "done",
+      label: "Hoàn thành",
+      badgeClass: "bg-[#5BD68A]/20 text-[#5BD68A]",
+      accentClass: "bg-[#5BD68A]",
+      emptyHint: "Chưa có tác vụ hoàn thành",
+    },
+    {
+      status: "failed",
+      label: "Thất bại",
+      badgeClass: "bg-rose-500/20 text-rose-300",
+      accentClass: "bg-rose-500",
+      emptyHint: "Không có tác vụ lỗi",
+    },
+  ];
 
 interface TaskBoardProps {
   connectionStatus: ConnectionStatus;
   onOpenNewTask: () => void;
+  onDuplicateTask?: (task: TaskDetailItem) => void;
   onReplayStart?: () => void;
 }
 
-export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: TaskBoardProps) {
+export function TaskBoard({
+  connectionStatus,
+  onOpenNewTask,
+  onDuplicateTask,
+  onReplayStart,
+}: TaskBoardProps) {
   const [tasks, setTasks] = useState<ApiTask[]>([]);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
   const [retryModalTask, setRetryModalTask] = useState<RetryableTask | null>(null);
@@ -227,11 +233,10 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
             onClick={() => {
               setPriorityFilter("all");
             }}
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-              priorityFilter === "all"
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${priorityFilter === "all"
                 ? "bg-[#4C8DF6] text-slate-950"
                 : "text-slate-300 hover:text-white"
-            }`}
+              }`}
           >
             Tất cả
           </button>
@@ -240,11 +245,10 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
             onClick={() => {
               setPriorityFilter("important");
             }}
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-              priorityFilter === "important"
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${priorityFilter === "important"
                 ? "bg-[#F59E0B] text-slate-950"
                 : "text-slate-300 hover:text-white"
-            }`}
+              }`}
           >
             Quan trọng
           </button>
@@ -376,11 +380,10 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
                                 setSelectedTask(task);
                               }
                             }}
-                            className={`cursor-pointer rounded-xl border bg-[#0F141B] p-3 text-xs transition hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${
-                              task.status === "running"
+                            className={`cursor-pointer rounded-xl border bg-[#0F141B] p-3 text-xs transition hover:border-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6] ${task.status === "running"
                                 ? "border-[#4C8DF6]/45 shadow-sm shadow-[#4C8DF6]/10"
                                 : "border-slate-800"
-                            }`}
+                              }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-start gap-1.5 font-semibold text-slate-100">
@@ -431,62 +434,62 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
                                 style={{ width: `${String(tokenPct)}%` }}
                               />
                             </div>
-                      {task.status === "running" && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleCancel(task.id);
-                          }}
-                          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 py-1 text-[11px] text-rose-300 hover:bg-rose-950/70 focus:outline-none focus:ring-2 focus:ring-rose-500"
-                        >
-                          <Ban className="h-3 w-3" aria-hidden="true" />
-                          <span>Hủy tác vụ</span>
-                        </button>
-                      )}
-                      {task.status === "done" && (
-                        <button
-                          type="button"
-                          disabled={deletingId === task.id}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDelete(task.id);
-                          }}
-                          aria-label="Xóa tác vụ đã hoàn thành"
-                          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] py-1 text-[11px] font-medium text-slate-300 hover:border-rose-500/50 hover:bg-rose-950/40 hover:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          <span>{deletingId === task.id ? "Đang xóa..." : "Xóa"}</span>
-                        </button>
-                      )}
-                      {task.status === "failed" && (
-                        <div className="mt-2 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRetryModalTask(task);
-                            }}
-                            className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                          >
-                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                            <span>Thử lại</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingId === task.id}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDelete(task.id);
-                            }}
-                            aria-label="Xóa tác vụ thất bại"
-                            className="flex items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-950/70 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3 w-3" aria-hidden="true" />
-                            <span>Xóa</span>
-                          </button>
-                        </div>
-                      )}
+                            {task.status === "running" && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleCancel(task.id);
+                                }}
+                                className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 py-1 text-[11px] text-rose-300 hover:bg-rose-950/70 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                              >
+                                <Ban className="h-3 w-3" aria-hidden="true" />
+                                <span>Hủy tác vụ</span>
+                              </button>
+                            )}
+                            {task.status === "done" && (
+                              <button
+                                type="button"
+                                disabled={deletingId === task.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDelete(task.id);
+                                }}
+                                aria-label="Xóa tác vụ đã hoàn thành"
+                                className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] py-1 text-[11px] font-medium text-slate-300 hover:border-rose-500/50 hover:bg-rose-950/40 hover:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                <span>{deletingId === task.id ? "Đang xóa..." : "Xóa"}</span>
+                              </button>
+                            )}
+                            {task.status === "failed" && (
+                              <div className="mt-2 flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRetryModalTask(task);
+                                  }}
+                                  className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                >
+                                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                  <span>Thử lại</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === task.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleDelete(task.id);
+                                  }}
+                                  aria-label="Xóa tác vụ thất bại"
+                                  className="flex items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-950/70 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                  <span>Xóa</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         );
                       })
@@ -510,6 +513,7 @@ export function TaskBoard({ connectionStatus, onOpenNewTask, onReplayStart }: Ta
         }}
         onDelete={handleDelete}
         onFollowUp={handleFollowUp}
+        onDuplicate={onDuplicateTask}
       />
 
       <RetryTaskModal

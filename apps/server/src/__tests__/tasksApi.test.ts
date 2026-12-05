@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../app.js";
 import { loadConfig } from "../config.js";
@@ -201,5 +204,54 @@ describe("tasks & agents REST API (mock mode)", () => {
     expect(userBDelete.statusCode).toBe(404);
 
     await app.closeAll();
+  });
+
+  it("uploads and updates workspace files via PUT /workspace/file while blocking traversal and oversized files", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agent-office-put-"));
+    try {
+      const config = loadConfig({ MOCK: "1", WORKSPACE_ROOT: tmpRoot });
+      const app = await buildServer(config);
+      const headers = await getAuthHeaders(app);
+
+      const putRes = await app.fastify.inject({
+        method: "PUT",
+        url: "/workspace/file",
+        headers,
+        payload: {
+          path: "Spa/tai-lieu/bang-gia.csv",
+          content: "Dich vu,Gia\nMassage,300000",
+        },
+      });
+      expect(putRes.statusCode).toBe(200);
+      expect(putRes.json<{ ok: boolean; path: string }>().path).toBe("Spa/tai-lieu/bang-gia.csv");
+
+      const readRes = await app.fastify.inject({
+        method: "GET",
+        url: "/workspace/file?path=Spa/tai-lieu/bang-gia.csv",
+        headers,
+      });
+      expect(readRes.statusCode).toBe(200);
+      expect(readRes.json<{ content: string }>().content).toContain("Massage,300000");
+
+      const traversalRes = await app.fastify.inject({
+        method: "PUT",
+        url: "/workspace/file",
+        headers,
+        payload: { path: "../../etc/passwd", content: "bad" },
+      });
+      expect(traversalRes.statusCode).toBe(403);
+
+      const oversizedRes = await app.fastify.inject({
+        method: "PUT",
+        url: "/workspace/file",
+        headers,
+        payload: { path: "big.txt", content: "a".repeat(600_000) },
+      });
+      expect(oversizedRes.statusCode).toBe(413);
+
+      await app.closeAll();
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

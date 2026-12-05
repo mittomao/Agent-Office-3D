@@ -11,6 +11,7 @@ import type { AuthUser } from "../../stores/authStore";
 import type { ConnectionStatus } from "../../stores/eventStore";
 import { CostDashboard } from "./CostDashboard";
 import { TaskBoard } from "./TaskBoard";
+import type { TaskDetailItem } from "./TaskDetailModal";
 import { WorkspaceExplorer } from "./WorkspaceExplorer";
 
 type MobileTab = "office" | "tasks" | "files" | "costs";
@@ -29,6 +30,7 @@ interface MobileOfficeViewProps {
   status: ConnectionStatus;
   onSelectAgent: (agentId: string) => void;
   onOpenNewTask: () => void;
+  onDuplicateTask?: (task: TaskDetailItem) => void;
   onInspectTask?: (taskId: string) => void;
   onLogout: () => void;
 }
@@ -38,6 +40,7 @@ export function MobileOfficeView({
   status,
   onSelectAgent,
   onOpenNewTask,
+  onDuplicateTask,
   onInspectTask,
   onLogout,
 }: MobileOfficeViewProps) {
@@ -179,6 +182,7 @@ export function MobileOfficeView({
           <TaskBoard
             connectionStatus={status}
             onOpenNewTask={onOpenNewTask}
+            onDuplicateTask={onDuplicateTask}
             onReplayStart={() => {
               setTab("office");
             }}

@@ -13,13 +13,18 @@ import {
   Folder,
   FolderOpen,
   Maximize2,
+  Pencil,
+  Printer,
   RefreshCw,
+  Save,
   Search,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { copyMarkdownAsRichText, exportDocumentToPdf } from "../../utils/exportDocument";
 import { MarkdownPreview } from "./MarkdownPreview";
 
 interface WorkspaceFileItem {
@@ -142,11 +147,18 @@ export function WorkspaceExplorer() {
   const [fileLoading, setFileLoading] = useState(false);
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
+  const [copiedRich, setCopiedRich] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [fullscreenHtml, setFullscreenHtml] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
@@ -179,6 +191,8 @@ export function WorkspaceExplorer() {
   const openFile = useCallback(async (filePath: string) => {
     setSelectedPath(filePath);
     setConfirmDelete(false);
+    setIsEditing(false);
+    setSavedNotice(false);
     setFileLoading(true);
     setFileContent(null);
     setViewMode(isHtmlFile(filePath) || isMarkdownFile(filePath) ? "preview" : "source");
@@ -237,6 +251,15 @@ export function WorkspaceExplorer() {
     }, 1500);
   };
 
+  const handleCopyRichText = async () => {
+    if (fileContent === null) return;
+    await copyMarkdownAsRichText(fileContent);
+    setCopiedRich(true);
+    setTimeout(() => {
+      setCopiedRich(false);
+    }, 1500);
+  };
+
   const handleDownloadSingle = () => {
     if (!selectedPath || fileContent === null) return;
     const blob = new Blob([fileContent], { type: "text/plain;charset=utf-8" });
@@ -275,6 +298,79 @@ export function WorkspaceExplorer() {
       setError(err instanceof Error ? err.message : "Lỗi tải gói ZIP");
     } finally {
       setDownloadingZip(false);
+    }
+  };
+
+  const handleSaveInlineEdit = async () => {
+    if (!selectedPath || savingEdit) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const res = await apiFetch("/workspace/file", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: selectedPath, content: editDraft }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Không thể lưu thay đổi");
+      }
+      setFileContent(editDraft);
+      setIsEditing(false);
+      setSavedNotice(true);
+      setTimeout(() => {
+        setSavedNotice(false);
+      }, 2000);
+      if (isHtmlFile(selectedPath) || isMarkdownFile(selectedPath)) {
+        setViewMode("preview");
+      }
+      await loadFiles();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi lưu tệp");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setUploading(true);
+    setError(null);
+    let lastUploadedPath: string | null = null;
+    try {
+      for (const file of Array.from(fileList).slice(0, 10)) {
+        if (file.size > 500_000) {
+          setError(`Tệp "${file.name}" vượt quá giới hạn 500 KB.`);
+          continue;
+        }
+        const safeName =
+          file.name
+            .replace(/[/\\:*?"<>|\0]/g, "-")
+            .replace(/\s+/g, "-")
+            .trim() || "tai-lieu.txt";
+        const targetPath = `tai-lieu/${safeName}`;
+        const content = await file.text();
+        const res = await apiFetch("/workspace/file", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: targetPath, content }),
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(data?.error ?? `Không thể tải lên "${file.name}"`);
+        }
+        lastUploadedPath = targetPath;
+      }
+      await loadFiles();
+      if (lastUploadedPath) {
+        setExpandedFolders((prev) => new Set([...prev, "tai-lieu"]));
+        await openFile(lastUploadedPath);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi tải tệp lên");
+    } finally {
+      setUploading(false);
+      if (uploadInputRef.current) uploadInputRef.current.value = "";
     }
   };
 
@@ -387,7 +483,29 @@ export function WorkspaceExplorer() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={uploadInputRef}
+            type="file"
+            multiple
+            accept=".txt,.md,.csv,.json,.html,.htm,.css,.js,.ts,.xml,.yaml,.yml"
+            onChange={(e) => {
+              void handleUploadFiles(e.target.files);
+            }}
+            className="hidden"
+            aria-label="Tải tệp lên Workspace"
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => {
+              uploadInputRef.current?.click();
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#1A212C] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-[#5BD68A] hover:text-[#5BD68A] disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{uploading ? "Đang tải lên..." : "Tải tệp lên"}</span>
+          </button>
           <button
             type="button"
             disabled={downloadingZip || items.length === 0}
@@ -535,34 +653,86 @@ export function WorkspaceExplorer() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {canPreview && (
-                    <div className="flex rounded-lg border border-slate-700 bg-[#0F141B] p-0.5 text-[11px]">
+                  {isEditing ? (
+                    <>
+                      <span className="rounded-md bg-[#5BD68A]/15 px-2 py-1 text-[10px] font-semibold text-[#5BD68A]">
+                        Sửa trực tiếp · 0 token
+                      </span>
                       <button
                         type="button"
+                        disabled={savingEdit}
                         onClick={() => {
-                          setViewMode("preview");
+                          void handleSaveInlineEdit();
                         }}
-                        className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
-                          viewMode === "preview" ? "bg-[#4C8DF6] text-slate-950" : "text-slate-300"
-                        }`}
+                        className="flex items-center gap-1 rounded-lg bg-[#5BD68A] px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:bg-[#72e09d] disabled:opacity-50"
                       >
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        <span>Xem trước</span>
+                        <Save className="h-3 w-3" aria-hidden="true" />
+                        <span>{savingEdit ? "Đang lưu..." : "Lưu thay đổi"}</span>
                       </button>
                       <button
                         type="button"
+                        disabled={savingEdit}
                         onClick={() => {
-                          setViewMode("source");
+                          setIsEditing(false);
                         }}
-                        className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
-                          viewMode === "source" ? "bg-[#4C8DF6] text-slate-950" : "text-slate-300"
-                        }`}
+                        className="rounded-lg border border-slate-700 bg-[#0F141B] px-2 py-1 text-[11px] text-slate-300 hover:text-white"
                       >
-                        <Code2 className="h-3 w-3" aria-hidden="true" />
-                        <span>Mã nguồn</span>
+                        Hủy
                       </button>
-                    </div>
-                  )}
+                    </>
+                  ) : (
+                    <>
+                      {savedNotice && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#5BD68A]/15 px-2 py-1 text-[11px] font-medium text-[#5BD68A]">
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                          <span>Đã lưu</span>
+                        </span>
+                      )}
+                      {fileContent !== null && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditDraft(fileContent);
+                            setIsEditing(true);
+                          }}
+                          className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0F141B] px-2 py-1 text-[11px] font-medium text-slate-200 hover:border-[#5BD68A] hover:text-[#5BD68A]"
+                        >
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                          <span>Sửa</span>
+                        </button>
+                      )}
+                      {canPreview && (
+                        <div className="flex rounded-lg border border-slate-700 bg-[#0F141B] p-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewMode("preview");
+                            }}
+                            className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                              viewMode === "preview"
+                                ? "bg-[#4C8DF6] text-slate-950"
+                                : "text-slate-300"
+                            }`}
+                          >
+                            <Eye className="h-3 w-3" aria-hidden="true" />
+                            <span>Xem trước</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewMode("source");
+                            }}
+                            className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                              viewMode === "source"
+                                ? "bg-[#4C8DF6] text-slate-950"
+                                : "text-slate-300"
+                            }`}
+                          >
+                            <Code2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Mã nguồn</span>
+                          </button>
+                        </div>
+                      )}
 
                   {isHtmlFile(selectedPath) && fileContent !== null && (
                     <>
@@ -585,6 +755,42 @@ export function WorkspaceExplorer() {
                         <span>Mở tab mới</span>
                       </button>
                     </>
+                  )}
+
+                  {canPreview && fileContent !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        exportDocumentToPdf(
+                          selectedPath,
+                          fileContent,
+                          isHtmlFile(selectedPath) ? "html" : "markdown",
+                        );
+                      }}
+                      title="Xuất PDF / In chuẩn A4"
+                      className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0F141B] px-2 py-1 text-[11px] text-slate-200 hover:border-[#4C8DF6]"
+                    >
+                      <Printer className="h-3 w-3" aria-hidden="true" />
+                      <span>Xuất PDF</span>
+                    </button>
+                  )}
+
+                  {isMarkdownFile(selectedPath) && fileContent !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleCopyRichText();
+                      }}
+                      title="Sao chép giữ định dạng để dán thẳng vào Word / Google Docs / Gmail"
+                      className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0F141B] px-2 py-1 text-[11px] text-slate-200 hover:border-[#5BD68A]"
+                    >
+                      {copiedRich ? (
+                        <Check className="h-3 w-3 text-[#5BD68A]" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3 w-3 text-[#5BD68A]" aria-hidden="true" />
+                      )}
+                      <span>{copiedRich ? "Đã chép Docs" : "Chép Word/Docs"}</span>
+                    </button>
                   )}
 
                   <button
@@ -646,6 +852,8 @@ export function WorkspaceExplorer() {
                       <span>Xóa</span>
                     </button>
                   )}
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -653,6 +861,15 @@ export function WorkspaceExplorer() {
               <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-slate-800 bg-[#0F141B]">
                 {fileLoading ? (
                   <div className="p-6 text-center text-xs text-slate-400">Đang đọc tệp...</div>
+                ) : isEditing ? (
+                  <textarea
+                    value={editDraft}
+                    onChange={(e) => {
+                      setEditDraft(e.target.value);
+                    }}
+                    aria-label={`Chỉnh sửa nội dung ${selectedPath}`}
+                    className="h-full min-h-[420px] w-full resize-none bg-transparent p-4 font-mono text-xs leading-relaxed text-slate-100 outline-none"
+                  />
                 ) : fileContent === null ? null : viewMode === "preview" &&
                   isHtmlFile(selectedPath) ? (
                   <iframe

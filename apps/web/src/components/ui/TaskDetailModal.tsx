@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Code2,
   Copy,
+  CopyPlus,
   Download,
   ExternalLink,
   Eye,
@@ -14,6 +15,7 @@ import {
   MessageSquare,
   Minimize2,
   Play,
+  Printer,
   RotateCcw,
   Send,
   Trash2,
@@ -24,6 +26,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useReplayStore } from "../../stores/replayStore";
+import { copyMarkdownAsRichText, exportDocumentToPdf } from "../../utils/exportDocument";
 import { MarkdownPreview } from "./MarkdownPreview";
 
 const TASK_STATUS_BADGE: Record<TaskDetailItem["status"], { label: string; className: string }> = {
@@ -94,6 +97,7 @@ export interface TaskDetailItem {
   title: string;
   description: string;
   status: "todo" | "running" | "done" | "failed";
+  priority?: "normal" | "important";
   assigneeId: string | null;
   tokenBudget: number;
   tokensUsed: number;
@@ -106,6 +110,7 @@ interface TaskDetailModalProps {
   onRetry?: (taskId: string) => Promise<void> | void;
   onDelete?: (taskId: string) => Promise<void> | void;
   onFollowUp?: (taskId: string, instruction: string) => Promise<void> | void;
+  onDuplicate?: (task: TaskDetailItem) => void;
 }
 
 export function TaskDetailModal({
@@ -115,6 +120,7 @@ export function TaskDetailModal({
   onRetry,
   onDelete,
   onFollowUp,
+  onDuplicate,
 }: TaskDetailModalProps) {
   const [events, setEvents] = useState<EventEnvelope[]>([]);
   const [files, setFiles] = useState<string[]>([]);
@@ -125,6 +131,7 @@ export function TaskDetailModal({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedRich, setCopiedRich] = useState(false);
   const [followUpText, setFollowUpText] = useState("");
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
   const [followUpError, setFollowUpError] = useState<string | null>(null);
@@ -357,6 +364,20 @@ export function TaskDetailModal({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {onDuplicate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDuplicate(task);
+                  onClose();
+                }}
+                title="Tạo tác vụ mới với nội dung tương tự"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-[#0F141B] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-[#4C8DF6] hover:text-[#4C8DF6]"
+              >
+                <CopyPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Nhân bản</span>
+              </button>
+            )}
             {task.status === "failed" && onRetry && (
               <button
                 type="button"
@@ -698,6 +719,45 @@ export function TaskDetailModal({
                       )}
                       <span>{expandedPreview ? "Thu nhỏ" : "Phóng to"}</span>
                     </button>
+                    {supportsPreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          exportDocumentToPdf(
+                            selectedFile.path,
+                            selectedFile.content,
+                            isHtmlFile ? "html" : "markdown",
+                          );
+                        }}
+                        title="Xuất PDF / In chuẩn A4"
+                        className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-[11px] text-slate-300 hover:border-[#4C8DF6] hover:text-white"
+                      >
+                        <Printer className="h-3 w-3" aria-hidden="true" />
+                        <span>PDF</span>
+                      </button>
+                    )}
+                    {isMdFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void copyMarkdownAsRichText(selectedFile.content).then(() => {
+                            setCopiedRich(true);
+                            setTimeout(() => {
+                              setCopiedRich(false);
+                            }, 1500);
+                          });
+                        }}
+                        title="Sao chép giữ định dạng để dán vào Word / Google Docs / Gmail"
+                        className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-[11px] text-slate-300 hover:border-[#5BD68A] hover:text-white"
+                      >
+                        {copiedRich ? (
+                          <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3 w-3 text-[#5BD68A]" aria-hidden="true" />
+                        )}
+                        <span>{copiedRich ? "Đã chép" : "Word/Docs"}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {

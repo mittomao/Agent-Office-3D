@@ -6,7 +6,7 @@ import { AgentDetailPanel } from "./components/ui/AgentDetailPanel";
 import { ApprovalBanner } from "./components/ui/ApprovalBanner";
 import { CostDashboard } from "./components/ui/CostDashboard";
 import { MobileOfficeView } from "./components/ui/MobileOfficeView";
-import { NewTaskModal } from "./components/ui/NewTaskModal";
+import { NewTaskModal, type NewTaskDraft } from "./components/ui/NewTaskModal";
 import { OfficeCustomizer } from "./components/ui/OfficeCustomizer";
 import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
 import { ReplayControls } from "./components/ui/ReplayControls";
@@ -51,6 +51,7 @@ function AuthenticatedWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("office");
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [newTaskDraft, setNewTaskDraft] = useState<NewTaskDraft | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toastTask, setToastTask] = useState<TaskDetailItem | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
@@ -183,6 +184,16 @@ function AuthenticatedWorkspace() {
     }
   };
 
+  const handleDuplicateTask = (source: TaskDetailItem) => {
+    setNewTaskDraft({
+      title: source.title,
+      description: source.description,
+      priority: source.priority === "important" ? "important" : "normal",
+      tokenBudget: source.tokenBudget,
+    });
+    setNewTaskOpen(true);
+  };
+
   return (
     <>
       {isMobile ? (
@@ -193,8 +204,10 @@ function AuthenticatedWorkspace() {
             setSelectedAgentId(id);
           }}
           onOpenNewTask={() => {
+            setNewTaskDraft(null);
             setNewTaskOpen(true);
           }}
+          onDuplicateTask={handleDuplicateTask}
           onInspectTask={(taskId) => {
             void handleInspectToastTask(taskId);
           }}
@@ -251,8 +264,10 @@ function AuthenticatedWorkspace() {
               <TaskBoard
                 connectionStatus={status}
                 onOpenNewTask={() => {
+                  setNewTaskDraft(null);
                   setNewTaskOpen(true);
                 }}
+                onDuplicateTask={handleDuplicateTask}
                 onReplayStart={() => {
                   setActiveTab("office");
                 }}
@@ -330,12 +345,15 @@ function AuthenticatedWorkspace() {
         onReplayStart={() => {
           setActiveTab("office");
         }}
+        onDuplicate={handleDuplicateTask}
       />
 
       <NewTaskModal
         open={newTaskOpen}
+        initialDraft={newTaskDraft}
         onClose={() => {
           setNewTaskOpen(false);
+          setNewTaskDraft(null);
         }}
         onCreated={({ watchInOffice }) => {
           setActiveTab(watchInOffice ? "office" : "tasks");

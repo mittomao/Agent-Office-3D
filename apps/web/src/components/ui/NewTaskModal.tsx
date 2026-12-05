@@ -1,9 +1,12 @@
-import { ArrowRight, Folder, Send, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ArrowRight, Folder, Paperclip, Send, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 
+type TemplateCategory = "business" | "marketing" | "office" | "tech";
+
 interface TaskTemplate {
+  category: TemplateCategory;
   label: string;
   title: string;
   description: string;
@@ -11,35 +14,149 @@ interface TaskTemplate {
   tokenBudget: number;
 }
 
+const TEMPLATE_CATEGORIES: readonly { id: TemplateCategory; label: string }[] = [
+  { id: "business", label: "Kinh doanh" },
+  { id: "marketing", label: "Marketing" },
+  { id: "office", label: "Văn phòng" },
+  { id: "tech", label: "Web & Code" },
+];
+
 const TASK_TEMPLATES: readonly TaskTemplate[] = [
+  // Kinh doanh
   {
-    label: "Tạo Trang Giới Thiệu Web",
-    title: "Tạo trang Landing Page",
-    description: "Tạo một trang web giới thiệu hiện đại, đẹp mắt và tương thích điện thoại.",
+    category: "business",
+    label: "Trang giới thiệu dịch vụ",
+    title: "Tạo trang giới thiệu dịch vụ",
+    description:
+      "Tạo một trang web giới thiệu dịch vụ (Spa / Quán ăn / Cửa hàng) hiện đại, có bảng giá, ưu điểm nổi bật và nút liên hệ, tương thích điện thoại.",
     priority: "normal",
     tokenBudget: 40_000,
   },
   {
-    label: "Tra cứu & Lập Báo Cáo",
-    title: "Tra cứu & Tổng hợp thông tin",
+    category: "business",
+    label: "Kịch bản tư vấn & FAQ",
+    title: "Kịch bản tư vấn khách hàng & FAQ",
     description:
-      "Tìm kiếm thông tin mới nhất về chủ đề yêu cầu, trích dẫn nguồn rõ ràng và trình bày thành báo cáo dễ đọc.",
+      "Xây dựng bộ kịch bản chào hỏi, xử lý từ chối phổ biến và danh sách câu hỏi thường gặp (FAQ) rõ ràng, dễ áp dụng cho nhân viên bán hàng.",
     priority: "normal",
     tokenBudget: 30_000,
   },
   {
-    label: "Viết Kế Hoạch / Nội Dung",
-    title: "Lập kế hoạch & Soạn nội dung",
+    category: "business",
+    label: "Phân tích đối thủ & bảng giá",
+    title: "Phân tích thị trường & đối thủ",
     description:
-      "Xây dựng kế hoạch chi tiết, nội dung truyền thông hoặc tài liệu trình bày rõ ràng theo yêu cầu.",
+      "Tra cứu thông tin thị trường mới nhất, so sánh đối thủ, bảng giá tham khảo và đề xuất lợi thế cạnh tranh dưới dạng báo cáo dễ đọc.",
     priority: "normal",
     tokenBudget: 40_000,
   },
   {
-    label: "Chiến Lược (Họp Manager)",
-    title: "Đánh giá & Lập kế hoạch tổng thể",
+    category: "business",
+    label: "Chiến lược kinh doanh (Manager)",
+    title: "Lập kế hoạch chiến lược kinh doanh",
     description:
-      "Họp nhóm cùng Manager để phân tích yêu cầu, đánh giá rủi ro và lập tài liệu triển khai chi tiết.",
+      "Họp nhóm cùng Manager để phân tích mục tiêu, đánh giá rủi ro và lập lộ trình triển khai chi tiết theo từng giai đoạn.",
+    priority: "important",
+    tokenBudget: 60_000,
+  },
+  // Marketing
+  {
+    category: "marketing",
+    label: "Kế hoạch đăng bài MXH",
+    title: "Kế hoạch nội dung Facebook & TikTok",
+    description:
+      "Lập lịch đăng bài 2 tuần cho Facebook/TikTok gồm chủ đề, tiêu đề thu hút, nội dung chi tiết và gợi ý kêu gọi hành động (CTA).",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    category: "marketing",
+    label: "Email Marketing / Chào hàng",
+    title: "Soạn chuỗi Email Marketing",
+    description:
+      "Viết chuỗi 3 email giới thiệu sản phẩm, chia sẻ lợi ích và ưu đãi chuyển đổi khách hàng với văn phong tự nhiên, thuyết phục.",
+    priority: "normal",
+    tokenBudget: 30_000,
+  },
+  {
+    category: "marketing",
+    label: "Bài viết Blog chuẩn SEO",
+    title: "Viết bài Blog chuẩn SEO",
+    description:
+      "Tra cứu thông tin thực tế mới nhất và viết bài blog đầy đủ cấu trúc tiêu đề, lời khuyên hữu ích và trích dẫn nguồn rõ ràng.",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    category: "marketing",
+    label: "Chiến dịch ra mắt (Manager)",
+    title: "Kế hoạch chiến dịch ra mắt sản phẩm",
+    description:
+      "Họp nhóm cùng Manager để xây dựng thông điệp chủ đạo, kênh truyền thông, ngân sách dự kiến và lịch triển khai chiến dịch.",
+    priority: "important",
+    tokenBudget: 60_000,
+  },
+  // Văn phòng
+  {
+    category: "office",
+    label: "Tra cứu & Lập báo cáo",
+    title: "Tra cứu & Tổng hợp báo cáo",
+    description:
+      "Tìm kiếm thông tin mới nhất về chủ đề yêu cầu, trích dẫn nguồn rõ ràng và trình bày thành báo cáo có bảng biểu dễ đọc.",
+    priority: "normal",
+    tokenBudget: 30_000,
+  },
+  {
+    category: "office",
+    label: "Tóm tắt & Phân tích tài liệu",
+    title: "Tóm tắt & Phân tích tài liệu đính kèm",
+    description:
+      "Đọc tài liệu đính kèm, trích xuất các điểm trọng tâm, số liệu chính và đề xuất hành động cụ thể theo dạng gạch đầu dòng.",
+    priority: "normal",
+    tokenBudget: 30_000,
+  },
+  {
+    category: "office",
+    label: "Kế hoạch sự kiện / dự án",
+    title: "Lập kế hoạch tổ chức sự kiện",
+    description:
+      "Lập bảng tiến độ chi tiết, phân công đầu việc, checklist chuẩn bị và dự trù ngân sách cho sự kiện/dự án.",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    category: "office",
+    label: "Đề xuất hợp tác (Manager)",
+    title: "Soạn hồ sơ đề xuất hợp tác",
+    description:
+      "Họp nhóm cùng Manager để soạn bản đề xuất hợp tác chuyên nghiệp gồm mục tiêu, quyền lợi hai bên và kế hoạch triển khai.",
+    priority: "important",
+    tokenBudget: 60_000,
+  },
+  // Web & Code
+  {
+    category: "tech",
+    label: "Trang Landing Page HTML",
+    title: "Tạo trang Landing Page",
+    description: "Tạo một trang web HTML tĩnh hiện đại, responsive, có hiệu ứng mượt mà.",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    category: "tech",
+    label: "Viết & Kiểm thử Code",
+    title: "Xây dựng module tiện ích",
+    description:
+      "Thiết kế, cài đặt mã nguồn sạch kèm kiểm thử cơ bản và hướng dẫn sử dụng ngắn gọn.",
+    priority: "normal",
+    tokenBudget: 40_000,
+  },
+  {
+    category: "tech",
+    label: "Kiến trúc hệ thống (Manager)",
+    title: "Thiết kế kiến trúc & Đánh giá kỹ thuật",
+    description:
+      "Họp nhóm cùng Manager để phân tích yêu cầu kỹ thuật, đánh giá rủi ro và lập tài liệu kiến trúc chi tiết.",
     priority: "important",
     tokenBudget: 60_000,
   },
@@ -70,17 +187,44 @@ function sanitizeFolderPreview(rawTitle: string): string {
   return cleaned;
 }
 
+const ACCEPTED_UPLOAD_EXT = ".txt,.md,.csv,.json,.html,.htm,.css,.js,.ts,.xml,.yaml,.yml";
+const MAX_ATTACHMENT_BYTES = 500_000;
+
+interface AttachedFileDraft {
+  name: string;
+  content: string;
+  sizeBytes: number;
+}
+
+function sanitizeAttachmentName(rawName: string): string {
+  const base = rawName.split(/[/\\]/).pop() ?? rawName;
+  const cleaned = base
+    .replace(/[/\\:*?"<>|\0]/g, "-")
+    .replace(/\s+/g, "-")
+    .trim();
+  return cleaned || "tai-lieu.txt";
+}
+
+export interface NewTaskDraft {
+  title: string;
+  description: string;
+  priority: "normal" | "important";
+  tokenBudget: number;
+}
+
 export interface NewTaskCreatedOptions {
   watchInOffice: boolean;
 }
 
 interface NewTaskModalProps {
   open: boolean;
+  initialDraft?: NewTaskDraft | null;
   onClose: () => void;
   onCreated?: (options: NewTaskCreatedOptions) => void;
 }
 
-export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
+export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTaskModalProps) {
+  const [templateCategory, setTemplateCategory] = useState<TemplateCategory>("business");
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -96,7 +240,46 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<AttachedFileDraft[]>([]);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open || !initialDraft) return;
+    setSelectedTemplate(null);
+    setTitle(initialDraft.title);
+    setDescription(initialDraft.description);
+    setPriority(initialDraft.priority);
+    setTokenBudget(initialDraft.tokenBudget);
+    setAttachments([]);
+    setError(null);
+  }, [open, initialDraft]);
+
+  const handleSelectAttachments = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setError(null);
+    const next: AttachedFileDraft[] = [];
+    for (const file of Array.from(fileList).slice(0, 5)) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setError(`Tệp "${file.name}" vượt quá giới hạn 500 KB.`);
+        continue;
+      }
+      const content = await file.text();
+      next.push({
+        name: sanitizeAttachmentName(file.name),
+        content,
+        sizeBytes: file.size,
+      });
+    }
+    if (next.length > 0) {
+      setAttachments((prev) => {
+        const merged = new Map(prev.map((a) => [a.name, a]));
+        for (const item of next) merged.set(item.name, item);
+        return Array.from(merged.values()).slice(0, 5);
+      });
+    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
   const toggleWatchInOffice = (checked: boolean) => {
     setWatchInOffice(checked);
@@ -112,12 +295,35 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
     setSubmitting(true);
     setError(null);
     try {
+      const targetFolder = sanitizeFolderPreview(title) || "tai-lieu-chung";
+      const uploadedPaths: string[] = [];
+
+      for (const file of attachments) {
+        const destPath = `${targetFolder}/tai-lieu/${file.name}`;
+        const upRes = await apiFetch("/workspace/file", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: destPath, content: file.content }),
+        });
+        if (!upRes.ok) {
+          const upErr = (await upRes.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(upErr?.error ?? `Không thể tải tệp đính kèm "${file.name}"`);
+        }
+        uploadedPaths.push(destPath);
+      }
+
+      const attachmentNote =
+        uploadedPaths.length > 0
+          ? `\n\nTài liệu đính kèm cần đọc và tham khảo:\n${uploadedPaths.map((p) => `- ${p}`).join("\n")}`
+          : "";
+      const finalDescription = `${description.trim()}${attachmentNote}`.trim().slice(0, 2000);
+
       const response = await apiFetch("/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: title.trim(),
-          description: description.trim(),
+          description: finalDescription,
           priority,
           tokenBudget,
         }),
@@ -128,6 +334,7 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
       }
       setTitle("");
       setDescription("");
+      setAttachments([]);
       setSelectedTemplate(null);
       onCreated?.({ watchInOffice });
       onClose();
@@ -136,7 +343,17 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
     } finally {
       setSubmitting(false);
     }
-  }, [title, description, priority, tokenBudget, submitting, watchInOffice, onCreated, onClose]);
+  }, [
+    title,
+    description,
+    attachments,
+    priority,
+    tokenBudget,
+    submitting,
+    watchInOffice,
+    onCreated,
+    onClose,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -212,14 +429,34 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
           </div>
         )}
 
-        {/* 2x2 Quick Templates */}
+        {/* Multi-industry Quick Templates */}
         <div className="mb-4">
-          <div className="mb-1.5 flex items-center gap-1 text-[11px] font-medium text-slate-400">
-            <Sparkles className="h-3 w-3 text-[#4C8DF6]" aria-hidden="true" />
-            <span>Mẫu giao việc nhanh:</span>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
+              <Sparkles className="h-3 w-3 text-[#4C8DF6]" aria-hidden="true" />
+              <span>Mẫu giao việc theo lĩnh vực:</span>
+            </div>
+            <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0F141B] p-0.5">
+              {TEMPLATE_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setTemplateCategory(cat.id);
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                    templateCategory === cat.id
+                      ? "bg-[#4C8DF6] text-slate-950"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            {TASK_TEMPLATES.map((tpl) => {
+            {TASK_TEMPLATES.filter((t) => t.category === templateCategory).map((tpl) => {
               const active = selectedTemplate === tpl.label;
               return (
                 <button
@@ -290,6 +527,63 @@ export function NewTaskModal({ open, onClose, onCreated }: NewTaskModalProps) {
               placeholder="Yêu cầu cụ thể hoặc đường dẫn thư mục riêng nếu muốn ghi đè..."
               className="w-full rounded-xl border border-slate-700 bg-[#0F141B] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#4C8DF6] focus:ring-1 focus:ring-[#4C8DF6]"
             />
+
+            {/* Reference file attachments */}
+            <div className="mt-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPTED_UPLOAD_EXT}
+                onChange={(e) => {
+                  void handleSelectAttachments(e.target.files);
+                }}
+                className="hidden"
+                aria-label="Chọn tệp đính kèm tham khảo"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    fileInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0F141B] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-[#4C8DF6] hover:text-white"
+                >
+                  <Paperclip className="h-3 w-3 text-[#4C8DF6]" aria-hidden="true" />
+                  <span>Đính kèm tài liệu (.txt, .csv, .md, .html...)</span>
+                </button>
+                {attachments.length > 0 && (
+                  <span className="text-[10px] text-slate-500">
+                    Lưu vào {folderPreview || "tai-lieu-chung"}/tai-lieu/
+                  </span>
+                )}
+              </div>
+              {attachments.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {attachments.map((att) => (
+                    <span
+                      key={att.name}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#4C8DF6]/40 bg-[#4C8DF6]/10 px-2 py-0.5 text-[11px] text-slate-200"
+                    >
+                      <span className="max-w-[160px] truncate font-mono">{att.name}</span>
+                      <span className="text-[10px] text-slate-400">
+                        ({(att.sizeBytes / 1024).toFixed(1)} KB)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachments((prev) => prev.filter((item) => item.name !== att.name));
+                        }}
+                        aria-label={`Gỡ tệp ${att.name}`}
+                        className="text-slate-400 hover:text-rose-300"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div>

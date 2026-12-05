@@ -14,6 +14,7 @@ import {
   readSafeFile,
   resolveUserWorkspaceRoot,
   SandboxViolationError,
+  writeSafeFile,
 } from "../tools/workspaceSandbox.js";
 import { buildZipBuffer } from "../tools/zipBuilder.js";
 
@@ -42,6 +43,13 @@ const FollowUpBodySchema = z.object({
 const UpdateAgentModelBodySchema = z.object({
   model: z.string().trim().min(1).nullable(),
 });
+
+const PutWorkspaceFileBodySchema = z.object({
+  path: z.string().trim().min(1).max(260),
+  content: z.string(),
+});
+
+const MAX_WORKSPACE_FILE_BYTES = 512_000;
 
 const VALID_ROLES = new Set<AgentRole>(["director", "planner", "research", "coder", "reviewer"]);
 
@@ -323,6 +331,40 @@ export function registerTaskRoutes(
         return { path: dbFile.path, content: dbFile.content };
       }
       return reply.code(404).send({ error: "Không tìm thấy tệp trong workspace" });
+    }
+  });
+
+  fastify.put("/workspace/file", async (request, reply) => {
+    const parsed = PutWorkspaceFileBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Đường dẫn hoặc nội dung tệp không hợp lệ" });
+    }
+    const cleanPath = parsed.data.path.replace(/^\/+/, "").replace(/^\.\//, "");
+    const sizeBytes = Buffer.byteLength(parsed.data.content, "utf8");
+    if (sizeBytes > MAX_WORKSPACE_FILE_BYTES) {
+      return reply.code(413).send({ error: "Tệp vượt quá giới hạn 500 KB" });
+    }
+
+    const userId = request.authUser?.id ?? "user-demo";
+    try {
+      const userRoot = resolveUserWorkspaceRoot(config.workspaceRoot, userId);
+      await writeSafeFile(userRoot, cleanPath, parsed.data.content);
+      const record = await store.upsertWorkspaceFile({
+        userId,
+        path: cleanPath,
+        content: parsed.data.content,
+      });
+      return {
+        ok: true,
+        path: record.path,
+        sizeBytes: record.sizeBytes,
+        updatedAt: record.updatedAt,
+      };
+    } catch (error) {
+      if (error instanceof SandboxViolationError) {
+        return reply.code(403).send({ error: error.message });
+      }
+      return reply.code(500).send({ error: "Không thể lưu tệp vào workspace" });
     }
   });
 
