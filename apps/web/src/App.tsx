@@ -10,6 +10,7 @@ import { NewTaskModal } from "./components/ui/NewTaskModal";
 import { OfficeCustomizer } from "./components/ui/OfficeCustomizer";
 import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
 import { ReplayControls } from "./components/ui/ReplayControls";
+import { ShortcutsModal } from "./components/ui/ShortcutsModal";
 import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
 import { TaskBoard } from "./components/ui/TaskBoard";
 import { TaskDetailModal, type TaskDetailItem } from "./components/ui/TaskDetailModal";
@@ -49,6 +50,7 @@ function AuthenticatedWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("office");
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toastTask, setToastTask] = useState<TaskDetailItem | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -104,6 +106,9 @@ function AuthenticatedWorkspace() {
         setActiveTab("logs");
       } else if (key === "5") {
         setActiveTab("files");
+      } else if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
       }
     };
 
@@ -194,6 +199,9 @@ function AuthenticatedWorkspace() {
             eventCount={events.length}
             user={user}
             onLogout={logout}
+            onOpenShortcuts={() => {
+              setShortcutsOpen(true);
+            }}
             collapsed={sidebarCollapsed}
             onToggleCollapse={toggleSidebar}
           />
@@ -204,7 +212,6 @@ function AuthenticatedWorkspace() {
                 <OfficeScene />
                 <AgentDevPanel />
                 <OfficeCustomizer />
-                <ApprovalBanner />
                 <ReplayControls />
                 <OfficeStatusBar
                   connectionStatus={status}
@@ -275,9 +282,18 @@ function AuthenticatedWorkspace() {
         />
       )}
 
+      <ApprovalBanner />
+
       <TaskToastContainer
         onInspectTask={(taskId) => {
           void handleInspectToastTask(taskId);
+        }}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => {
+          setShortcutsOpen(false);
         }}
       />
 

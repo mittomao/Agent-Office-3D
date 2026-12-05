@@ -1,5 +1,5 @@
 import { Coins, RotateCcw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 
 export interface RetryableTask {
@@ -16,35 +16,15 @@ interface RetryTaskModalProps {
   onConfirm: (taskId: string, extraTokens: number) => Promise<void>;
 }
 
-const QUICK_TOKEN_AMOUNTS = [20_000, 50_000] as const;
+const QUICK_TOKEN_AMOUNTS = [10_000, 20_000, 50_000] as const;
 
 export function RetryTaskModal({ task, onClose, onConfirm }: RetryTaskModalProps) {
   const [extraTokens, setExtraTokens] = useState<number>(20_000);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!task) return;
-    setExtraTokens(20_000);
-    setErrorMsg(null);
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [task, submitting, onClose]);
-
-  if (!task) return null;
-
-  const resumeAgentName =
-    AGENT_PROFILES.find((a) => a.id === task.assigneeId)?.name ??
-    task.assigneeId ??
-    "Bước bị gián đoạn";
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const confirmRetry = useCallback(async () => {
+    if (!task || submitting) return;
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -55,6 +35,43 @@ export function RetryTaskModal({ task, onClose, onConfirm }: RetryTaskModalProps
     } finally {
       setSubmitting(false);
     }
+  }, [task, submitting, onConfirm, extraTokens, onClose]);
+
+  useEffect(() => {
+    if (!task) return;
+    setExtraTokens(20_000);
+    setErrorMsg(null);
+  }, [task]);
+
+  useEffect(() => {
+    if (!task) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !submitting) {
+        onClose();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        void confirmRetry();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [task, submitting, onClose, confirmRetry]);
+
+  if (!task) return null;
+
+  const resumeAgentName =
+    AGENT_PROFILES.find((a) => a.id === task.assigneeId)?.name ??
+    task.assigneeId ??
+    "Bước bị gián đoạn";
+  const estimatedUsd = (extraTokens / 1_000_000) * 0.3;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void confirmRetry();
   };
 
   return (
@@ -62,13 +79,14 @@ export function RetryTaskModal({ task, onClose, onConfirm }: RetryTaskModalProps
       role="dialog"
       aria-modal="true"
       aria-labelledby="retry-task-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
     >
       <form
-        onSubmit={(e) => {
-          void handleSubmit(e);
-        }}
-        className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#1A212C] p-5 text-slate-100 shadow-2xl"
+        onSubmit={handleSubmit}
+        className="animate-scale-in w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#1A212C] p-5 text-slate-100 shadow-2xl"
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 text-amber-400">
@@ -103,7 +121,8 @@ export function RetryTaskModal({ task, onClose, onConfirm }: RetryTaskModalProps
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="text-slate-400">Cấp thêm token:</span>
             <span className="font-mono font-bold text-[#4C8DF6]">
-              +{extraTokens.toLocaleString("en-US")}
+              +{extraTokens.toLocaleString("en-US")}{" "}
+              <span className="font-normal text-slate-400">(~${estimatedUsd.toFixed(3)})</span>
             </span>
           </div>
           <input
@@ -132,7 +151,7 @@ export function RetryTaskModal({ task, onClose, onConfirm }: RetryTaskModalProps
                     : "border-slate-700 bg-[#1A212C] text-slate-300 hover:border-slate-500"
                 }`}
               >
-                +{(amt / 1000).toFixed(0)},000
+                +{(amt / 1000).toFixed(0)}K
               </button>
             ))}
           </div>
@@ -149,17 +168,20 @@ export function RetryTaskModal({ task, onClose, onConfirm }: RetryTaskModalProps
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="rounded-xl border border-slate-700 bg-[#0F141B] px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-slate-500"
+            className="rounded-xl border border-slate-700 bg-[#0F141B] px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white disabled:opacity-50"
           >
             Hủy
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{submitting ? "Đang xử lý..." : "Cấp thêm & Thử lại"}</span>
+            <span>{submitting ? "Đang gửi..." : "Cấp thêm & Tiếp tục"}</span>
+            <kbd className="rounded bg-slate-950/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-950/80">
+              ⌘↵
+            </kbd>
           </button>
         </div>
       </form>

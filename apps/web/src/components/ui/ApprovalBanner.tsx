@@ -1,10 +1,10 @@
-import { Check, Coins, ShieldAlert, X } from "lucide-react";
-import { useState } from "react";
+import { Check, Clock, Coins, ShieldAlert, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
 
-const QUICK_TOKEN_AMOUNTS = [20_000, 50_000] as const;
+const QUICK_TOKEN_AMOUNTS = [10_000, 20_000, 50_000] as const;
 
 export function ApprovalBanner() {
   const pendingApprovals = useEventStore((s) => s.pendingApprovals);
@@ -12,14 +12,30 @@ export function ApprovalBanner() {
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [extraTokens, setExtraTokens] = useState<number>(20_000);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [waitedSeconds, setWaitedSeconds] = useState(0);
 
-  if (pendingApprovals.length === 0) return null;
+  const current = pendingApprovals[0] ?? null;
+  const currentId = current?.approvalId ?? null;
 
-  const current = pendingApprovals[0];
+  useEffect(() => {
+    if (!currentId) {
+      setWaitedSeconds(0);
+      return;
+    }
+    setWaitedSeconds(0);
+    const timer = window.setInterval(() => {
+      setWaitedSeconds((s) => s + 1);
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [currentId]);
+
   if (!current) return null;
 
   const isTokenBudget = current.tool === "token_budget";
   const agentName = AGENT_PROFILES.find((a) => a.id === current.agentId)?.name ?? current.agentId;
+  const estimatedUsd = (extraTokens / 1_000_000) * 0.3;
 
   const handleRespond = async (approved: boolean) => {
     setSubmittingId(current.approvalId);
@@ -52,18 +68,24 @@ export function ApprovalBanner() {
     <div
       role="alertdialog"
       aria-label={isTokenBudget ? "Xác nhận cấp thêm token" : "Yêu cầu phê duyệt thao tác"}
-      className="fixed right-4 top-4 z-30 w-80 rounded-2xl border border-amber-500/50 bg-[#1A212C]/95 p-4 text-slate-100 shadow-2xl backdrop-blur"
+      className="animate-slide-in-right fixed right-4 top-4 z-50 w-80 rounded-2xl border border-amber-500/60 bg-[#1A212C]/95 p-4 text-slate-100 shadow-2xl shadow-amber-950/30 backdrop-blur"
     >
-      <div className="mb-2 flex items-center gap-2 text-amber-400">
-        {isTokenBudget ? (
-          <Coins className="h-4 w-4 shrink-0" aria-hidden="true" />
-        ) : (
-          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-        )}
-        <span className="text-xs font-bold uppercase tracking-wider">
-          {isTokenBudget
-            ? `Vượt hạn mức Token (${String(pendingApprovals.length)})`
-            : `Cần phê duyệt (${String(pendingApprovals.length)})`}
+      <div className="mb-2 flex items-center justify-between gap-2 text-amber-400">
+        <div className="flex items-center gap-2">
+          {isTokenBudget ? (
+            <Coins className="h-4 w-4 shrink-0 animate-pulse" aria-hidden="true" />
+          ) : (
+            <ShieldAlert className="h-4 w-4 shrink-0 animate-pulse" aria-hidden="true" />
+          )}
+          <span className="text-xs font-bold uppercase tracking-wider">
+            {isTokenBudget
+              ? `Vượt hạn mức Token (${String(pendingApprovals.length)})`
+              : `Cần phê duyệt (${String(pendingApprovals.length)})`}
+          </span>
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+          <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+          {waitedSeconds}s
         </span>
       </div>
 
@@ -87,7 +109,8 @@ export function ApprovalBanner() {
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span className="text-slate-400">Cấp thêm token:</span>
             <span className="font-mono font-bold text-[#4C8DF6]">
-              +{extraTokens.toLocaleString("en-US")}
+              +{extraTokens.toLocaleString("en-US")}{" "}
+              <span className="font-normal text-slate-400">(~${estimatedUsd.toFixed(3)})</span>
             </span>
           </div>
           <input
@@ -116,7 +139,7 @@ export function ApprovalBanner() {
                     : "border-slate-700 bg-[#1A212C] text-slate-300 hover:border-slate-500"
                 }`}
               >
-                +{(amt / 1000).toFixed(0)},000
+                +{(amt / 1000).toFixed(0)}K
               </button>
             ))}
           </div>

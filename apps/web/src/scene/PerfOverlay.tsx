@@ -35,6 +35,12 @@ export function PerfTracker({ statsRef }: { statsRef: MutableRefObject<PerfStats
   return null;
 }
 
+function formatTriangles(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
+  return String(count);
+}
+
 export function PerfOverlay({ statsRef }: { statsRef: MutableRefObject<PerfStats> }) {
   const [visible, setVisible] = useState(import.meta.env.DEV);
   const [display, setDisplay] = useState<PerfStats>({ fps: 0, drawCalls: 0, triangles: 0 });
@@ -42,7 +48,16 @@ export function PerfOverlay({ statsRef }: { statsRef: MutableRefObject<PerfStats
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "p" || event.key === "P") {
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "p" || event.key === "P")) {
         setVisible((prev) => !prev);
       }
     };
@@ -66,18 +81,27 @@ export function PerfOverlay({ statsRef }: { statsRef: MutableRefObject<PerfStats
     return null;
   }
 
+  const fpsColor =
+    display.fps >= 50
+      ? "text-[#5BD68A]"
+      : display.fps >= 30
+        ? "text-[#F59E0B]"
+        : "text-rose-400";
+
   return (
-    <div className="pointer-events-none fixed bottom-4 left-4 z-30 rounded-lg border border-slate-700/80 bg-[#1A212C]/90 px-3.5 py-2.5 font-mono text-xs text-slate-200 shadow-lg backdrop-blur">
-      <div className="mb-1 text-[10px] uppercase tracking-wider text-[#4C8DF6]">
-        Hiệu năng (Phím P)
-      </div>
-      <div className="flex gap-4">
-        <span>FPS: {display.fps}</span>
-        <span className={display.drawCalls > 150 ? "text-rose-400" : "text-[#5BD68A]"}>
-          Draw calls: {display.drawCalls}
-        </span>
-        <span>Triangles: {display.triangles.toLocaleString("en-US")}</span>
-      </div>
+    <div
+      aria-label="Chỉ số FPS"
+      className="pointer-events-none absolute right-4 top-3 z-20 flex items-center gap-2 rounded-lg border border-slate-700/60 bg-[#0F141B]/75 px-2.5 py-1 font-mono text-[11px] tabular-nums shadow-md backdrop-blur-sm"
+    >
+      <span className={`font-bold ${fpsColor}`}>
+        {display.fps} <span className="text-[9px] font-semibold opacity-80">FPS</span>
+      </span>
+      <span className="h-2.5 w-px bg-slate-700/80" aria-hidden="true" />
+      <span className={display.drawCalls > 150 ? "text-rose-400" : "text-slate-400"}>
+        {display.drawCalls} DC
+      </span>
+      <span className="text-slate-500">·</span>
+      <span className="text-slate-400">{formatTriangles(display.triangles)} △</span>
     </div>
   );
 }

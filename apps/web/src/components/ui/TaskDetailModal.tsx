@@ -2,6 +2,8 @@ import type { EventEnvelope } from "@agent-office/protocol";
 import {
   Archive,
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
   Download,
@@ -20,8 +22,16 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useReplayStore } from "../../stores/replayStore";
 import { MarkdownPreview } from "./MarkdownPreview";
+
+const TASK_STATUS_BADGE: Record<TaskDetailItem["status"], { label: string; className: string }> = {
+  todo: { label: "Cần làm", className: "bg-slate-700/60 text-slate-200" },
+  running: { label: "Đang chạy", className: "bg-[#4C8DF6]/20 text-[#4C8DF6]" },
+  done: { label: "Hoàn thành", className: "bg-[#5BD68A]/20 text-[#5BD68A]" },
+  failed: { label: "Thất bại", className: "bg-rose-500/20 text-rose-300" },
+};
 
 export interface TaskDetailItem {
   id: string;
@@ -56,11 +66,18 @@ export function TaskDetailModal({
   const [previewMode, setPreviewMode] = useState<"preview" | "code">("preview");
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   const [followUpText, setFollowUpText] = useState("");
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
   const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+    setToolsExpanded(null);
+  }, [task?.id]);
 
   useEffect(() => {
     if (!task) return;
@@ -218,30 +235,51 @@ export function TaskDetailModal({
   }
 
   const taskFiles = [...touchedFilesSet].sort();
+  const statusBadge = TASK_STATUS_BADGE[task.status];
+  const assigneeProfile = AGENT_PROFILES.find((a) => a.id === task.assigneeId);
+  const isToolsOpen = toolsExpanded ?? toolEvents.length <= 5;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="task-detail-title"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="animate-fade-in fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
+      <div className="animate-scale-in flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-800 bg-[#1A212C] p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-4 border-b border-slate-800 pb-3">
           <div className="min-w-0 flex-1">
-            <h2 id="task-detail-title" className="text-base font-bold">
-              {task.title}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="task-detail-title" className="text-base font-bold">
+                {task.title}
+              </h2>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusBadge.className}`}
+              >
+                {statusBadge.label}
+              </span>
+            </div>
             {task.description && (
               <p className="mt-1 text-xs text-slate-400">{task.description}</p>
             )}
             <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-400">
               <span className="rounded bg-[#0F141B] px-2 py-0.5 font-mono">{task.id}</span>
-              <span className="rounded bg-[#0F141B] px-2 py-0.5">
-                Phụ trách: {task.assigneeId ?? "Chưa phân công"}
+              <span className="inline-flex items-center gap-1.5 rounded bg-[#0F141B] px-2 py-0.5">
+                {assigneeProfile && (
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: assigneeProfile.color }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>Phụ trách: {assigneeProfile?.name ?? task.assigneeId ?? "Chưa phân công"}</span>
               </span>
               <span className="rounded bg-[#0F141B] px-2 py-0.5 font-mono">
-                Token: {task.tokensUsed}/{task.tokenBudget}
+                Token: {task.tokensUsed.toLocaleString("en-US")}/
+                {task.tokenBudget.toLocaleString("en-US")}
               </span>
             </div>
           </div>
@@ -261,20 +299,43 @@ export function TaskDetailModal({
                 <span>Thử lại</span>
               </button>
             )}
-            {(task.status === "failed" || task.status === "done") && onDelete && (
-              <button
-                type="button"
-                onClick={() => {
-                  void Promise.resolve(onDelete(task.id)).then(() => {
-                    onClose();
-                  });
-                }}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-950/70"
-              >
-                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Xóa</span>
-              </button>
-            )}
+            {(task.status === "failed" || task.status === "done") &&
+              onDelete &&
+              (confirmDelete ? (
+                <div className="flex items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-950/50 px-2.5 py-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void Promise.resolve(onDelete(task.id)).then(() => {
+                        onClose();
+                      });
+                    }}
+                    className="font-semibold text-rose-200 hover:text-white"
+                  >
+                    Xác nhận xóa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDelete(false);
+                    }}
+                    className="text-slate-400 hover:text-slate-200"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDelete(true);
+                  }}
+                  className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-950/70"
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Xóa</span>
+                </button>
+              ))}
             {events.length > 0 && (
               <button
                 type="button"
@@ -326,6 +387,9 @@ export function TaskDetailModal({
                       env.event.text.startsWith("Task was cancelled") ||
                       env.event.text.startsWith("Lỗi thực thi:") ||
                       env.event.text.startsWith('{"error":');
+                    const sayAgentId = env.event.agentId;
+                    const sayProfile = AGENT_PROFILES.find((a) => a.id === sayAgentId);
+                    const sayName = sayProfile?.name ?? sayAgentId;
                     return (
                       <div
                         key={env.id}
@@ -336,19 +400,28 @@ export function TaskDetailModal({
                         }`}
                       >
                         <div
-                          className={`mb-1 font-semibold capitalize ${
+                          className={`mb-1.5 flex items-center gap-1.5 font-semibold ${
                             isErrorMsg ? "text-rose-400" : "text-[#4C8DF6]"
                           }`}
                         >
-                          {isErrorMsg ? `Lỗi tại ${env.event.agentId}` : env.event.agentId}
+                          {sayProfile && !isErrorMsg && (
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: sayProfile.color }}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{isErrorMsg ? `Lỗi tại ${sayName}` : sayName}</span>
                         </div>
-                        <p
-                          className={`whitespace-pre-wrap leading-relaxed ${
-                            isErrorMsg ? "text-rose-200" : "text-slate-200"
-                          }`}
-                        >
-                          {env.event.text}
-                        </p>
+                        {isErrorMsg ? (
+                          <p className="whitespace-pre-wrap leading-relaxed text-rose-200">
+                            {env.event.text}
+                          </p>
+                        ) : (
+                          <div className="text-slate-200">
+                            <MarkdownPreview content={env.event.text} />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -357,31 +430,63 @@ export function TaskDetailModal({
             </div>
 
             <div>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <Wrench className="h-3.5 w-3.5 text-[#F08A5D]" aria-hidden="true" />
-                <span>Các bước thực thi ({toolEvents.length})</span>
-              </h3>
-              <div className="space-y-1.5">
-                {toolEvents.map((env) =>
-                  env.event.type === "tool.call" ? (
-                    <div
-                      key={env.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0F141B] px-3 py-1.5 text-[11px]"
-                    >
-                      <span className="font-mono text-slate-200">
-                        {env.event.agentId} · {env.event.tool}
-                      </span>
-                      <span
-                        className={
-                          env.event.status === "start" ? "text-[#F08A5D]" : "text-[#5BD68A]"
-                        }
-                      >
-                        {env.event.status}
-                      </span>
-                    </div>
-                  ) : null,
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsExpanded(!isToolsOpen);
+                }}
+                aria-expanded={isToolsOpen}
+                className="mb-2 flex w-full items-center justify-between rounded-lg px-1 py-1 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 transition hover:bg-[#0F141B]/60 hover:text-slate-200"
+              >
+                <span className="flex items-center gap-1.5">
+                  {isToolsOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <Wrench className="h-3.5 w-3.5 text-[#F08A5D]" aria-hidden="true" />
+                  <span>Các bước thực thi ({toolEvents.length})</span>
+                </span>
+                {toolEvents.length > 5 && !isToolsOpen && (
+                  <span className="text-[10px] font-normal normal-case text-slate-500">
+                    Nhấn để mở
+                  </span>
                 )}
-              </div>
+              </button>
+              {isToolsOpen && (
+                <div className="space-y-1.5">
+                  {toolEvents.map((env) => {
+                    if (env.event.type !== "tool.call") return null;
+                    const toolAgentId = env.event.agentId;
+                    const toolAgent =
+                      AGENT_PROFILES.find((a) => a.id === toolAgentId)?.name ?? toolAgentId;
+                    return (
+                      <div
+                        key={env.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0F141B] px-3 py-1.5 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono text-slate-200">
+                            {toolAgent} · {env.event.tool}
+                          </span>
+                          {env.event.summary && (
+                            <p className="truncate text-[10px] text-slate-400">
+                              {env.event.summary}
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 font-medium ${
+                            env.event.status === "start" ? "text-[#F08A5D]" : "text-[#5BD68A]"
+                          }`}
+                        >
+                          {env.event.status === "start" ? "Đang chạy" : "Xong"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 

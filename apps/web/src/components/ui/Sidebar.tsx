@@ -4,6 +4,7 @@ import {
   FlaskConical,
   FolderOpen,
   Kanban,
+  Keyboard,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -44,6 +45,7 @@ interface SidebarProps {
   eventCount: number;
   user: AuthUser;
   onLogout: () => void;
+  onOpenShortcuts: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -58,6 +60,7 @@ export function Sidebar({
   eventCount,
   user,
   onLogout,
+  onOpenShortcuts,
   collapsed,
   onToggleCollapse,
 }: SidebarProps) {
@@ -343,24 +346,35 @@ export function Sidebar({
       {/* User footer */}
       <div
         className={`flex items-center border-t border-slate-800 ${
-          collapsed ? "justify-center p-2" : "justify-between p-3"
+          collapsed ? "flex-col justify-center gap-2 p-2" : "justify-between gap-2 p-3"
         }`}
       >
         {!collapsed && (
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-semibold text-slate-100">{user.name}</div>
             <div className="truncate text-[11px] text-slate-400">{user.email}</div>
           </div>
         )}
-        <button
-          type="button"
-          onClick={onLogout}
-          title={`Đăng xuất (${user.email})`}
-          aria-label="Đăng xuất"
-          className="rounded-lg border border-slate-700 bg-[#0F141B] p-2 text-slate-300 transition hover:border-rose-500 hover:text-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500"
-        >
-          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <div className={`flex items-center gap-1.5 ${collapsed ? "flex-col" : ""}`}>
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            title="Phím tắt nhanh (?)"
+            aria-label="Mở bảng phím tắt nhanh"
+            className="rounded-lg border border-slate-700 bg-[#0F141B] p-2 text-slate-300 transition hover:border-[#4C8DF6] hover:text-[#4C8DF6] focus:outline-none focus:ring-2 focus:ring-[#4C8DF6]"
+          >
+            <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            title={`Đăng xuất (${user.email})`}
+            aria-label="Đăng xuất"
+            className="rounded-lg border border-slate-700 bg-[#0F141B] p-2 text-slate-300 transition hover:border-rose-500 hover:text-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </aside>
   );

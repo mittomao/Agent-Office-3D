@@ -14,6 +14,7 @@ interface ReplayStoreState {
   togglePause: () => void;
   setSpeed: (speed: ReplaySpeed) => void;
   advanceIndex: () => void;
+  restartReplay: () => void;
   stopReplay: () => void;
 }
 
@@ -47,6 +48,9 @@ export const useReplayStore = create<ReplayStoreState>((set) => ({
       }
       return { currentIndex: s.currentIndex + 1 };
     });
+  },
+  restartReplay: () => {
+    set({ currentIndex: 0, isPaused: false });
   },
   stopReplay: () => {
     set({
