@@ -26,6 +26,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useReplayStore } from "../../stores/replayStore";
+import { bundleHtmlPreview } from "../../utils/bundleHtmlPreview";
 import { copyMarkdownAsRichText, exportDocumentToPdf } from "../../utils/exportDocument";
 import { MarkdownPreview } from "./MarkdownPreview";
 
@@ -125,6 +126,7 @@ export function TaskDetailModal({
   const [events, setEvents] = useState<EventEnvelope[]>([]);
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
+  const [bundledHtml, setBundledHtml] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<"preview" | "code">("preview");
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
@@ -193,6 +195,26 @@ export function TaskDetailModal({
     };
   }, [task]);
 
+  useEffect(() => {
+    if (!selectedFile) {
+      setBundledHtml(null);
+      return;
+    }
+    const lower = selectedFile.path.toLowerCase();
+    if (!lower.endsWith(".html") && !lower.endsWith(".htm")) {
+      setBundledHtml(null);
+      return;
+    }
+    let active = true;
+    setBundledHtml(null);
+    void bundleHtmlPreview(selectedFile.path, selectedFile.content).then((bundled) => {
+      if (active) setBundledHtml(bundled);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedFile]);
+
   if (!task) return null;
 
   const handlePreviewFile = async (filePath: string) => {
@@ -237,7 +259,8 @@ export function TaskDetailModal({
 
   const handleOpenHtmlNewTab = () => {
     if (!selectedFile) return;
-    const blob = new Blob([selectedFile.content], { type: "text/html;charset=utf-8" });
+    const htmlToOpen = bundledHtml ?? selectedFile.content;
+    const blob = new Blob([htmlToOpen], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     window.open(url, "_blank", "noopener,noreferrer");
     setTimeout(() => {
@@ -725,7 +748,7 @@ export function TaskDetailModal({
                         onClick={() => {
                           exportDocumentToPdf(
                             selectedFile.path,
-                            selectedFile.content,
+                            isHtmlFile ? (bundledHtml ?? selectedFile.content) : selectedFile.content,
                             isHtmlFile ? "html" : "markdown",
                           );
                         }}
@@ -790,7 +813,7 @@ export function TaskDetailModal({
                     <iframe
                       title={selectedFile.path}
                       sandbox="allow-scripts"
-                      srcDoc={selectedFile.content}
+                      srcDoc={bundledHtml ?? selectedFile.content}
                       className={`w-full rounded-lg border border-slate-700 bg-white ${
                         expandedPreview ? "h-full min-h-[75vh]" : "h-[360px]"
                       }`}

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { bundleHtmlPreview } from "../../utils/bundleHtmlPreview";
 import { copyMarkdownAsRichText, exportDocumentToPdf } from "../../utils/exportDocument";
 import { MarkdownPreview } from "./MarkdownPreview";
 
@@ -144,6 +145,7 @@ export function WorkspaceExplorer() {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<string | null>(null);
+  const [bundledHtml, setBundledHtml] = useState<string | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
@@ -187,6 +189,21 @@ export function WorkspaceExplorer() {
   useEffect(() => {
     void loadFiles();
   }, [loadFiles]);
+
+  useEffect(() => {
+    if (!selectedPath || fileContent === null || !isHtmlFile(selectedPath)) {
+      setBundledHtml(null);
+      return;
+    }
+    let active = true;
+    setBundledHtml(null);
+    void bundleHtmlPreview(selectedPath, fileContent).then((bundled) => {
+      if (active) setBundledHtml(bundled);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedPath, fileContent]);
 
   const openFile = useCallback(async (filePath: string) => {
     setSelectedPath(filePath);
@@ -273,7 +290,8 @@ export function WorkspaceExplorer() {
 
   const handleOpenHtmlNewTab = () => {
     if (fileContent === null) return;
-    const blob = new Blob([fileContent], { type: "text/html;charset=utf-8" });
+    const htmlToOpen = bundledHtml ?? fileContent;
+    const blob = new Blob([htmlToOpen], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     window.open(url, "_blank", "noopener,noreferrer");
     setTimeout(() => {
@@ -763,7 +781,7 @@ export function WorkspaceExplorer() {
                       onClick={() => {
                         exportDocumentToPdf(
                           selectedPath,
-                          fileContent,
+                          isHtmlFile(selectedPath) ? (bundledHtml ?? fileContent) : fileContent,
                           isHtmlFile(selectedPath) ? "html" : "markdown",
                         );
                       }}
@@ -874,7 +892,7 @@ export function WorkspaceExplorer() {
                   isHtmlFile(selectedPath) ? (
                   <iframe
                     title={`Xem trước ${selectedPath}`}
-                    srcDoc={fileContent}
+                    srcDoc={bundledHtml ?? fileContent}
                     sandbox="allow-scripts"
                     className="h-full min-h-[420px] w-full bg-white"
                   />
@@ -926,7 +944,7 @@ export function WorkspaceExplorer() {
           </div>
           <iframe
             title={`Toàn màn hình ${selectedPath}`}
-            srcDoc={fileContent}
+            srcDoc={bundledHtml ?? fileContent}
             sandbox="allow-scripts"
             className="flex-1 rounded-xl border border-slate-800 bg-white"
           />

@@ -162,10 +162,13 @@ const TASK_TEMPLATES: readonly TaskTemplate[] = [
   },
 ];
 
+const MAX_TASK_BUDGET = 2_000_000;
+
 const BUDGET_PRESETS: readonly { label: string; sub: string; value: number }[] = [
-  { label: "Gọn nhẹ", sub: "Tác vụ nhanh", value: 20_000 },
-  { label: "Tiêu chuẩn", sub: "Phổ biến nhất", value: 40_000 },
-  { label: "Chuyên sâu", sub: "Nội dung dài", value: 80_000 },
+  { label: "Gọn nhẹ", sub: "30K", value: 30_000 },
+  { label: "Tiêu chuẩn", sub: "80K", value: 80_000 },
+  { label: "Chuyên sâu", sub: "200K", value: 200_000 },
+  { label: "Dự án lớn", sub: "500K", value: 500_000 },
 ];
 
 const SEARCH_KEYWORDS_RE =
@@ -229,7 +232,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
-  const [tokenBudget, setTokenBudget] = useState(40_000);
+  const [tokenBudget, setTokenBudget] = useState(80_000);
   const [showAdvancedBudget, setShowAdvancedBudget] = useState(false);
   const [watchInOffice, setWatchInOffice] = useState<boolean>(() => {
     try {
@@ -661,7 +664,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
                 </span>
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5">
               {BUDGET_PRESETS.map((preset) => {
                 const active = tokenBudget === preset.value;
                 return (
@@ -678,32 +681,49 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
                     }`}
                   >
                     <div className="text-[11px] font-semibold">{preset.label}</div>
-                    <div className="text-[10px] opacity-75">{preset.sub}</div>
+                    <div className="font-mono text-[10px] opacity-75">{preset.sub}</div>
                   </button>
                 );
               })}
             </div>
             {showAdvancedBudget && (
               <div className="mt-2.5 rounded-xl border border-slate-800 bg-[#0F141B] p-2.5">
-                <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Giới hạn Token tối đa</span>
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Giới hạn Token tối đa (tối đa 2M)</span>
                   <span className="font-mono text-[#4C8DF6]">
                     {tokenBudget.toLocaleString("en-US")} (~${estimatedMaxUsd.toFixed(3)})
                   </span>
                 </div>
-                <input
-                  id="task-budget"
-                  type="range"
-                  min={5000}
-                  max={100000}
-                  step={5000}
-                  value={tokenBudget}
-                  onChange={(e) => {
-                    setTokenBudget(Number(e.target.value));
-                  }}
-                  aria-label="Ngân sách Token tối đa"
-                  className="w-full accent-[#4C8DF6]"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    id="task-budget"
+                    type="range"
+                    min={10_000}
+                    max={500_000}
+                    step={10_000}
+                    value={Math.min(500_000, tokenBudget)}
+                    onChange={(e) => {
+                      setTokenBudget(Number(e.target.value));
+                    }}
+                    aria-label="Ngân sách Token tối đa"
+                    className="flex-1 accent-[#4C8DF6]"
+                  />
+                  <input
+                    type="number"
+                    min={5_000}
+                    max={MAX_TASK_BUDGET}
+                    step={10_000}
+                    value={tokenBudget}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      if (Number.isFinite(n)) {
+                        setTokenBudget(Math.max(5_000, Math.min(MAX_TASK_BUDGET, n)));
+                      }
+                    }}
+                    aria-label="Nhập số token tối đa"
+                    className="w-24 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-right font-mono text-[11px] text-slate-100 outline-none focus:border-[#4C8DF6]"
+                  />
+                </div>
               </div>
             )}
           </div>

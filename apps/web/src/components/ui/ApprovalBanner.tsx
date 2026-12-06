@@ -4,13 +4,14 @@ import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
 
-const QUICK_TOKEN_AMOUNTS = [10_000, 20_000, 50_000] as const;
+const MAX_EXTRA_TOKENS = 2_000_000;
+const QUICK_TOKEN_AMOUNTS = [50_000, 100_000, 200_000] as const;
 
 export function ApprovalBanner() {
   const pendingApprovals = useEventStore((s) => s.pendingApprovals);
   const dismissApproval = useEventStore((s) => s.dismissApproval);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [extraTokens, setExtraTokens] = useState<number>(20_000);
+  const [extraTokens, setExtraTokens] = useState<number>(50_000);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [waitedSeconds, setWaitedSeconds] = useState(0);
 
@@ -113,18 +114,35 @@ export function ApprovalBanner() {
               <span className="font-normal text-slate-400">(~${estimatedUsd.toFixed(3)})</span>
             </span>
           </div>
-          <input
-            type="range"
-            min={10_000}
-            max={100_000}
-            step={5_000}
-            value={extraTokens}
-            onChange={(e) => {
-              setExtraTokens(Number(e.target.value));
-            }}
-            aria-label="Chọn số token cấp thêm"
-            className="w-full accent-[#4C8DF6]"
-          />
+          <div className="flex items-center gap-2">
+            <input
+              type="range"
+              min={10_000}
+              max={500_000}
+              step={10_000}
+              value={Math.min(500_000, extraTokens)}
+              onChange={(e) => {
+                setExtraTokens(Number(e.target.value));
+              }}
+              aria-label="Chọn số token cấp thêm"
+              className="flex-1 accent-[#4C8DF6]"
+            />
+            <input
+              type="number"
+              min={5_000}
+              max={MAX_EXTRA_TOKENS}
+              step={10_000}
+              value={extraTokens}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                if (Number.isFinite(n)) {
+                  setExtraTokens(Math.max(5_000, Math.min(MAX_EXTRA_TOKENS, n)));
+                }
+              }}
+              aria-label="Nhập số token cấp thêm"
+              className="w-20 rounded-lg border border-slate-700 bg-[#1A212C] px-2 py-1 text-right font-mono text-[11px] text-slate-100 outline-none focus:border-[#4C8DF6]"
+            />
+          </div>
           <div className="mt-2 flex gap-1.5">
             {QUICK_TOKEN_AMOUNTS.map((amt) => (
               <button

@@ -254,4 +254,50 @@ describe("tasks & agents REST API (mock mode)", () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("supports large token budgets up to 2M and retrying with 0 extraTokens for non-token failures", async () => {
+    const config = loadConfig({ MOCK: "1" });
+    const app = await buildServer(config);
+    const headers = await getAuthHeaders(app);
+
+    const createRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks",
+      headers,
+      payload: { title: "Dự án lớn 500K token", tokenBudget: 500_000 },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const { task } = createRes.json<{ task: { id: string; tokenBudget: number } }>();
+    expect(task.tokenBudget).toBe(500_000);
+
+    const overCapRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks",
+      headers,
+      payload: { title: "Vượt giới hạn 2M", tokenBudget: 2_500_000 },
+    });
+    expect(overCapRes.statusCode).toBe(400);
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // Simulate a non-token failure (e.g., network/timeout) while plenty of budget remains
+    await app.store.updateTask(task.id, { status: "failed", tokensUsed: 12_000 });
+    const retryZeroRes = await app.fastify.inject({
+      method: "POST",
+      url: `/tasks/${task.id}/retry`,
+      headers,
+      payload: { extraTokens: 0 },
+    });
+    expect(retryZeroRes.statusCode).toBe(200);
+    const retryZeroBody = retryZeroRes.json<{
+      ok: boolean;
+      task: { status: string; tokensUsed: number; tokenBudget: number };
+    }>();
+    expect(retryZeroBody.ok).toBe(true);
+    expect(retryZeroBody.task.status).toBe("todo");
+    expect(retryZeroBody.task.tokensUsed).toBe(12_000);
+    expect(retryZeroBody.task.tokenBudget).toBe(500_000);
+
+    await app.closeAll();
+  });
 });

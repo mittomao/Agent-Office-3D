@@ -4,7 +4,7 @@ import { resolveToolApproval } from "../tools/approvalGate.js";
 
 const RespondSchema = z.object({
   approved: z.boolean(),
-  extraTokens: z.number().int().min(1000).max(200_000).optional(),
+  extraTokens: z.number().int().min(1000).max(2_000_000).optional(),
 });
 
 export function registerApprovalRoutes(fastify: FastifyInstance): void {

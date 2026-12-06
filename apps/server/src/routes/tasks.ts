@@ -22,7 +22,7 @@ const CreateTaskBodySchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).optional().default(""),
   priority: z.enum(["normal", "important"]).optional().default("normal"),
-  tokenBudget: z.number().int().min(1000).max(200000).optional(),
+  tokenBudget: z.number().int().min(1000).max(2_000_000).optional(),
 });
 
 const TaskParamsSchema = z.object({
@@ -31,13 +31,13 @@ const TaskParamsSchema = z.object({
 
 const RetryTaskBodySchema = z
   .object({
-    extraTokens: z.number().int().min(1000).max(200_000).optional(),
+    extraTokens: z.number().int().min(0).max(2_000_000).optional(),
   })
   .optional();
 
 const FollowUpBodySchema = z.object({
   instruction: z.string().trim().min(1).max(2000),
-  extraTokens: z.number().int().min(1000).max(200_000).optional(),
+  extraTokens: z.number().int().min(0).max(2_000_000).optional(),
 });
 
 const UpdateAgentModelBodySchema = z.object({
