@@ -5,6 +5,7 @@ export const MOCK_AGENTS: readonly AgentProfile[] = [
   { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
   { id: "coder", name: "Coder", role: "coder", color: "#5BD68A", deskId: "desk-2" },
   { id: "research", name: "Research", role: "research", color: "#8B5CF6", deskId: "desk-3" },
+  { id: "tester", name: "Tester", role: "tester", color: "#06B6D4", deskId: "desk-6" },
   { id: "reviewer", name: "Reviewer", role: "reviewer", color: "#F08A5D", deskId: "desk-4" },
 ];
 
@@ -129,15 +130,45 @@ export const MOCK_EVENT_SCRIPT: readonly OfficeEvent[] = [
   {
     type: "agent.say",
     agentId: "reviewer",
+    to: "tester",
+    text: "Code đạt chuẩn, chuyển Tester kiểm thử giao diện trên trình duyệt.",
+  },
+  {
+    type: "agent.moveTo",
+    agentId: "tester",
+    target: "desk",
+  },
+  {
+    type: "agent.state",
+    agentId: "tester",
+    state: "working",
+  },
+  {
+    type: "tool.call",
+    agentId: "tester",
+    tool: "browser_audit",
+    status: "start",
+    summary: "Kiểm thử UI Desktop & Mobile trên trình duyệt",
+  },
+  {
+    type: "tool.call",
+    agentId: "tester",
+    tool: "browser_audit",
+    status: "end",
+    summary: "Giao diện & tương tác đạt chuẩn [TEST: PASS]",
+  },
+  {
+    type: "agent.say",
+    agentId: "tester",
     to: "planner",
-    text: "Code đạt chuẩn, sẵn sàng phát hành.",
+    text: "Đã kiểm thử xong trên trình duyệt, không có lỗi UI/chức năng.",
   },
   {
     type: "task.update",
     taskId: "task-101",
     title: "Phân tích kiến trúc WebSocket thời gian thực",
     status: "done",
-    assigneeId: "reviewer",
+    assigneeId: "tester",
     tokensUsed: 7280,
     tokenBudget: 40000,
   },

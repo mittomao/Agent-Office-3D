@@ -9,6 +9,7 @@ import type { OfficeStore } from "../db/eventStore.js";
 import { MemoryStore } from "../db/memoryStore.js";
 import {
   hasExplicitPathOverride,
+  listSafeFileEntriesRecursive,
   resolveSafePath,
   resolveUserWorkspaceRoot,
   sanitizeTaskFolderName,
@@ -27,6 +28,7 @@ export interface TaskRoute {
   needResearch: boolean;
   needCoder: boolean;
   needReviewer: boolean;
+  needTester: boolean;
 }
 
 interface PipelineCheckpoint {
@@ -36,6 +38,7 @@ interface PipelineCheckpoint {
   researchResult?: string;
   codeResult?: string;
   reviewResult?: string;
+  testResult?: string;
 }
 
 export function compactContext(text: string, maxChars: number): string {
@@ -50,8 +53,12 @@ export function compactContext(text: string, maxChars: number): string {
 const SEARCH_KEYWORDS_RE =
   /\b(search|research|lookup|find|investigate|compare|trend|trends|news|price|prices)\b|tìm kiếm|tìm hiểu|tra cứu|nghiên cứu|tổng hợp|so sánh|giá vàng|tin tức|mới nhất|xu hướng/i;
 
+const WEB_UI_KEYWORDS_RE =
+  /\b(web|website|html|css|landing\s*page|ui|ux|dashboard|frontend|webpage|form|modal)\b|trang web|website|giao diện|landing page/i;
+
 export function resolveRoute(title: string, description: string, planText: string): TaskRoute {
   const hasSearchKeyword = SEARCH_KEYWORDS_RE.test(`${title} ${description}`);
+  const hasWebUiKeyword = WEB_UI_KEYWORDS_RE.test(`${title} ${description}`);
   const routeMatch = /\[ROUTE:\s*([^\]]+)\]/i.exec(planText);
   const tag = routeMatch?.[1] ?? "";
 
@@ -64,11 +71,13 @@ export function resolveRoute(title: string, description: string, planText: strin
   const needResearch = parseFlag("research") ?? hasSearchKeyword;
   const needCoder = parseFlag("coder") ?? true;
   const needReviewer = parseFlag("reviewer") ?? true;
+  const needTester = parseFlag("tester") ?? hasWebUiKeyword;
 
   return {
     needResearch: needResearch || hasSearchKeyword,
     needCoder,
     needReviewer,
+    needTester,
   };
 }
 
@@ -77,6 +86,7 @@ const IGNORED_SAY_PREFIXES = [
   "Tiếp tục thực hiện từ bước Research",
   "Tiếp tục thực hiện từ bước Coder",
   "Tiếp tục kiểm tra kết quả từ bước Reviewer",
+  "Tiếp tục kiểm thử trên trình duyệt từ bước Tester",
   "Token budget exceeded:",
   "Đã vượt hạn mức token",
   "Task was cancelled",
@@ -106,6 +116,8 @@ async function reconstructCheckpointFromEvents(
       checkpoint.codeResult = text;
     } else if (agentId === "reviewer") {
       checkpoint.reviewResult = text;
+    } else if (agentId === "tester") {
+      checkpoint.testResult = text;
     }
   }
   return checkpoint;
@@ -144,15 +156,20 @@ export function createTaskOrchestrator(
     if (followUpInstruction) {
       delete checkpoint.codeResult;
       delete checkpoint.reviewResult;
+      delete checkpoint.testResult;
       checkpoint.route = {
         needResearch: false,
         needCoder: true,
         needReviewer: true,
+        needTester: WEB_UI_KEYWORDS_RE.test(
+          `${task.title} ${task.description} ${followUpInstruction}`,
+        ),
       };
     }
     taskCheckpoints.set(taskId, checkpoint);
 
-    let currentAgent: "director" | "planner" | "research" | "coder" | "reviewer" = "planner";
+    let currentAgent: "director" | "planner" | "research" | "coder" | "reviewer" | "tester" =
+      "planner";
     try {
       const route =
         checkpoint.route ??
@@ -162,19 +179,25 @@ export function createTaskOrchestrator(
 
       const leadAgent = followUpInstruction
         ? "coder"
-        : checkpoint.reviewResult !== undefined
+        : checkpoint.testResult !== undefined
           ? task.priority === "important"
             ? "director"
-            : "reviewer"
-          : checkpoint.codeResult !== undefined
-            ? "reviewer"
-            : checkpoint.plan !== undefined
-              ? route?.needResearch && checkpoint.researchResult === undefined
-                ? "research"
-                : "coder"
+            : "tester"
+          : checkpoint.reviewResult !== undefined
+            ? route?.needTester
+              ? "tester"
               : task.priority === "important"
                 ? "director"
-                : "planner";
+                : "reviewer"
+            : checkpoint.codeResult !== undefined
+              ? "reviewer"
+              : checkpoint.plan !== undefined
+                ? route?.needResearch && checkpoint.researchResult === undefined
+                  ? "research"
+                  : "coder"
+                : task.priority === "important"
+                  ? "director"
+                  : "planner";
       currentAgent = leadAgent;
       await store.updateTask(taskId, { status: "running", assigneeId: leadAgent });
       await store.appendEvent(taskId, {
@@ -228,11 +251,13 @@ export function createTaskOrchestrator(
                 { id: "planner", inTok: 260, outTok: 190, ms: 1100, steps: 1, tools: 1 },
                 { id: "coder", inTok: 420, outTok: 360, ms: 1900, steps: 2, tools: 2 },
                 { id: "reviewer", inTok: 210, outTok: 110, ms: 850, steps: 1, tools: 1 },
+                { id: "tester", inTok: 190, outTok: 110, ms: 950, steps: 1, tools: 2 },
               ]
             : [
                 { id: "planner", inTok: 280, outTok: 200, ms: 1050, steps: 1, tools: 1 },
                 { id: "coder", inTok: 560, outTok: 440, ms: 1850, steps: 2, tools: 2 },
                 { id: "reviewer", inTok: 240, outTok: 130, ms: 800, steps: 1, tools: 1 },
+                { id: "tester", inTok: 210, outTok: 120, ms: 920, steps: 1, tools: 2 },
               ];
         for (const m of mockAgents) {
           await store.recordAgentMetric({
@@ -288,7 +313,7 @@ export function createTaskOrchestrator(
       } catch {
         // Ignore transient DB hydration error
       }
-      const getModel = (role: "director" | "planner" | "research" | "coder" | "reviewer") =>
+      const getModel = (role: "director" | "planner" | "research" | "coder" | "reviewer" | "tester") =>
         modelResolver?.getActiveModelForRole(role) ?? config.geminiModel;
 
       let executiveBrief = checkpoint.executiveBrief ?? "";
@@ -456,7 +481,7 @@ export function createTaskOrchestrator(
           taskId,
           userId: task.userId,
           role: "reviewer",
-          prompt: `Review the work done for task "${task.title}":\n${workSummary}`,
+          prompt: `Review Coder's changes, syntax, and build/deliverable quality for task "${task.title}":\n${workSummary}`,
           apiKey: config.geminiApiKey,
           model: getModel("reviewer"),
           modelResolver,
@@ -466,7 +491,59 @@ export function createTaskOrchestrator(
         });
         checkpoint.reviewResult = reviewResult;
       }
-      const finalSummary = reviewResult ?? codeResult ?? researchResult ?? resolvedPlan;
+
+      // Discover rendered HTML entry files for browser-only E2E Tester (without giving Tester file tools)
+      let testerEntryFiles: string[] = [];
+      try {
+        const allEntries = await listSafeFileEntriesRecursive(taskWorkspaceRoot);
+        const htmlEntries = allEntries
+          .map((e) => e.path)
+          .filter((p) => {
+            const lower = p.toLowerCase();
+            return lower.endsWith(".html") || lower.endsWith(".htm");
+          });
+        const folderPrefix = `${defaultOutputFolder}/`;
+        const taskHtmlEntries = htmlEntries.filter((p) => p.startsWith(folderPrefix));
+        testerEntryFiles = taskHtmlEntries.length > 0 ? taskHtmlEntries : htmlEntries.slice(0, 3);
+      } catch {
+        testerEntryFiles = [];
+      }
+
+      const shouldRunTester =
+        testerEntryFiles.length > 0 &&
+        (resolvedRoute.needTester || testerEntryFiles.some((p) => p.startsWith(`${defaultOutputFolder}/`)));
+
+      let testResult = checkpoint.testResult;
+      if (shouldRunTester && testResult === undefined) {
+        currentAgent = "tester";
+        await store.updateTask(taskId, { assigneeId: "tester" });
+        if (task.tokensUsed > 0 && checkpoint.reviewResult !== undefined) {
+          await store.appendEvent(taskId, {
+            type: "agent.say",
+            agentId: "tester",
+            text: "Tiếp tục kiểm thử trên trình duyệt từ bước Tester.",
+          });
+        }
+        const primaryEntry =
+          testerEntryFiles.find((p) => p.toLowerCase().endsWith("index.html")) ??
+          testerEntryFiles[0] ??
+          "";
+        testResult = await runAgentTurn({
+          taskId,
+          userId: task.userId,
+          role: "tester",
+          prompt: `Test the final rendered web product for task "${task.title}" in the browser (single pass only).\nTask requirements: ${task.description || task.title}\nPrimary HTML entry path: ${primaryEntry}\nOther HTML pages: ${testerEntryFiles.join(", ")}\n\nUse browser_audit on "${primaryEntry}" first, then use browser_interact to test interactive UI flows (buttons, forms, modals, mobile menu). Report clear [TEST: PASS] or [TEST: FAIL] results in Vietnamese.`,
+          apiKey: config.geminiApiKey,
+          model: getModel("tester"),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
+          store,
+          budget,
+        });
+        checkpoint.testResult = testResult;
+      }
+
+      const finalSummary = testResult ?? reviewResult ?? codeResult ?? researchResult ?? resolvedPlan;
       if (
         finalSummary.startsWith('{"error":') ||
         finalSummary.startsWith("Lỗi thực thi:") ||
@@ -476,13 +553,16 @@ export function createTaskOrchestrator(
         throw new Error(finalSummary);
       }
 
-      let finalOwner = resolvedRoute.needReviewer
-        ? "reviewer"
-        : resolvedRoute.needCoder
-          ? "coder"
-          : resolvedRoute.needResearch
-            ? "research"
-            : "planner";
+      let finalOwner =
+        shouldRunTester && testResult !== undefined
+          ? "tester"
+          : resolvedRoute.needReviewer
+            ? "reviewer"
+            : resolvedRoute.needCoder
+              ? "coder"
+              : resolvedRoute.needResearch
+                ? "research"
+                : "planner";
       if (task.priority === "important") {
         finalOwner = "director";
         currentAgent = "director";

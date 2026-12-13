@@ -4,6 +4,7 @@ export type AnchorId =
   | "desk-3"
   | "desk-4"
   | "desk-5"
+  | "desk-6"
   | "meeting-1"
   | "meeting-2"
   | "meeting-3"
@@ -22,7 +23,7 @@ export interface PlacedItem {
 }
 
 export interface DeskConfig extends PlacedItem {
-  anchorId: "desk-1" | "desk-2" | "desk-3" | "desk-4" | "desk-5";
+  anchorId: "desk-1" | "desk-2" | "desk-3" | "desk-4" | "desk-5" | "desk-6";
   screenColor: string;
   roleLabel: string;
 }
@@ -61,10 +62,11 @@ export interface AnchorPoint {
 export const FLOOR_SIZE = { width: 16, depth: 14, thickness: 0.5 } as const;
 
 export const DESKS: readonly DeskConfig[] = [
-  { id: "work-desk-1", anchorId: "desk-1", position: [-2.2, 0, 0.5], rotationY: Math.PI, screenColor: "#8B5CF6", roleLabel: "PLANNER" },
-  { id: "work-desk-2", anchorId: "desk-2", position: [6.8, 0, 0.8], rotationY: -Math.PI / 2, screenColor: "#5BD68A", roleLabel: "CODER" },
-  { id: "work-desk-3", anchorId: "desk-3", position: [-1.5, 0, 4.0], rotationY: 0, screenColor: "#4C8DF6", roleLabel: "RESEARCH" },
-  { id: "work-desk-4", anchorId: "desk-4", position: [1.4, 0, 1.8], rotationY: 0, screenColor: "#EC4899", roleLabel: "REVIEWER" },
+  { id: "work-desk-1", anchorId: "desk-1", position: [-1.9, 0, 0.5], rotationY: 0, screenColor: "#8B5CF6", roleLabel: "PLANNER" },
+  { id: "work-desk-3", anchorId: "desk-3", position: [1.4, 0, 0.5], rotationY: 0, screenColor: "#4C8DF6", roleLabel: "RESEARCH" },
+  { id: "work-desk-2", anchorId: "desk-2", position: [-1.9, 0, 4.0], rotationY: 0, screenColor: "#5BD68A", roleLabel: "CODER" },
+  { id: "work-desk-6", anchorId: "desk-6", position: [1.4, 0, 4.0], rotationY: 0, screenColor: "#06B6D4", roleLabel: "TESTER" },
+  { id: "work-desk-4", anchorId: "desk-4", position: [6.8, 0, 0.8], rotationY: -Math.PI / 2, screenColor: "#EC4899", roleLabel: "REVIEWER" },
   { id: "work-desk-5", anchorId: "desk-5", position: [5.6, 0, -4.5], rotationY: 0, screenColor: "#F59E0B", roleLabel: "MANAGER" },
 ];
 
@@ -135,10 +137,11 @@ export const FLOOR_LAMP: PlacedItem = {
 };
 
 export const RUGS: readonly RugConfig[] = [
-  { id: "rug-planner", position: [-2.2, 0.01, 0.25], size: [2.7, 2.4], color: "#141A24", borderColor: "#8B5CF6", label: "KẾ HOẠCH" },
-  { id: "rug-coder", position: [6.55, 0.01, 0.8], size: [2.4, 2.7], color: "#141A24", borderColor: "#5BD68A", label: "LẬP TRÌNH" },
-  { id: "rug-research", position: [-1.5, 0.01, 4.25], size: [2.7, 2.4], color: "#141A24", borderColor: "#4C8DF6", label: "NGHIÊN CỨU" },
-  { id: "rug-reviewer", position: [1.4, 0.01, 2.05], size: [2.7, 2.4], color: "#141A24", borderColor: "#EC4899", label: "ĐÁNH GIÁ" },
+  { id: "rug-planner", position: [-1.9, 0.01, 0.75], size: [2.7, 2.4], color: "#141A24", borderColor: "#8B5CF6", label: "KẾ HOẠCH" },
+  { id: "rug-research", position: [1.4, 0.01, 0.75], size: [2.7, 2.4], color: "#141A24", borderColor: "#4C8DF6", label: "NGHIÊN CỨU" },
+  { id: "rug-coder", position: [-1.9, 0.01, 4.25], size: [2.7, 2.4], color: "#141A24", borderColor: "#5BD68A", label: "LẬP TRÌNH" },
+  { id: "rug-tester", position: [1.4, 0.01, 4.25], size: [2.7, 2.4], color: "#141A24", borderColor: "#06B6D4", label: "KIỂM THỬ" },
+  { id: "rug-reviewer", position: [6.55, 0.01, 0.8], size: [2.4, 2.7], color: "#141A24", borderColor: "#EC4899", label: "ĐÁNH GIÁ" },
   { id: "rug-director", position: [5.6, 0.01, -4.15], size: [3.2, 2.6], color: "#141A24", borderColor: "#F59E0B", label: "MANAGER" },
   { id: "rug-meeting", position: [-5.4, 0.01, -4.8], size: [3.8, 3.0], color: "#1B2230" },
   { id: "rug-kitchen", position: [0.3, 0.01, -5.35], size: [3.2, 2.7], color: "#94A3B8" },
@@ -158,10 +161,11 @@ export const PLANTS: readonly PlantItem[] = [
 ];
 
 export const CHAIRS: readonly PlacedItem[] = [
-  { id: "chair-desk-1", position: [-2.2, 0, -0.38], rotationY: 0 },
-  { id: "chair-desk-2", position: [5.92, 0, 0.8], rotationY: Math.PI / 2 },
-  { id: "chair-desk-3", position: [-1.5, 0, 4.88], rotationY: Math.PI },
-  { id: "chair-desk-4", position: [1.4, 0, 2.68], rotationY: Math.PI },
+  { id: "chair-desk-1", position: [-1.9, 0, 1.38], rotationY: Math.PI },
+  { id: "chair-desk-3", position: [1.4, 0, 1.38], rotationY: Math.PI },
+  { id: "chair-desk-2", position: [-1.9, 0, 4.88], rotationY: Math.PI },
+  { id: "chair-desk-6", position: [1.4, 0, 4.88], rotationY: Math.PI },
+  { id: "chair-desk-4", position: [5.92, 0, 0.8], rotationY: Math.PI / 2 },
   { id: "chair-desk-5", position: [5.6, 0, -3.62], rotationY: Math.PI },
   { id: "chair-meeting-1", position: [-6.2, 0, -5.7], rotationY: 0 },
   { id: "chair-meeting-2", position: [-5.4, 0, -5.7], rotationY: 0 },
@@ -172,10 +176,11 @@ export const CHAIRS: readonly PlacedItem[] = [
 ];
 
 export const ANCHORS: Record<AnchorId, AnchorPoint> = {
-  "desk-1": { id: "desk-1", position: [-2.2, 0, -0.36], rotationY: 0 },
-  "desk-2": { id: "desk-2", position: [5.94, 0, 0.8], rotationY: Math.PI / 2 },
-  "desk-3": { id: "desk-3", position: [-1.5, 0, 4.86], rotationY: Math.PI },
-  "desk-4": { id: "desk-4", position: [1.4, 0, 2.66], rotationY: Math.PI },
+  "desk-1": { id: "desk-1", position: [-1.9, 0, 1.36], rotationY: Math.PI },
+  "desk-3": { id: "desk-3", position: [1.4, 0, 1.36], rotationY: Math.PI },
+  "desk-2": { id: "desk-2", position: [-1.9, 0, 4.86], rotationY: Math.PI },
+  "desk-6": { id: "desk-6", position: [1.4, 0, 4.86], rotationY: Math.PI },
+  "desk-4": { id: "desk-4", position: [5.94, 0, 0.8], rotationY: Math.PI / 2 },
   "desk-5": { id: "desk-5", position: [5.6, 0, -3.64], rotationY: Math.PI },
   "meeting-1": { id: "meeting-1", position: [-6.2, 0, -5.68], rotationY: 0 },
   "meeting-2": { id: "meeting-2", position: [-5.4, 0, -5.68], rotationY: 0 },
@@ -195,10 +200,11 @@ export const WALKABLE_AREA: {
     { id: "main-floor", minX: -7.6, maxX: 7.6, minZ: -6.6, maxZ: 6.6 },
   ],
   obstacles: [
-    { id: "obs-desk-1", minX: -3.1, maxX: -1.3, minZ: 0.05, maxZ: 1.0 },
-    { id: "obs-desk-2", minX: 6.3, maxX: 7.3, minZ: -0.1, maxZ: 1.7 },
-    { id: "obs-desk-3", minX: -2.4, maxX: -0.6, minZ: 3.5, maxZ: 4.5 },
-    { id: "obs-desk-4", minX: 0.5, maxX: 2.3, minZ: 1.3, maxZ: 2.3 },
+    { id: "obs-desk-1", minX: -2.8, maxX: -1.0, minZ: 0.05, maxZ: 1.0 },
+    { id: "obs-desk-3", minX: 0.5, maxX: 2.3, minZ: 0.05, maxZ: 1.0 },
+    { id: "obs-desk-2", minX: -2.8, maxX: -1.0, minZ: 3.5, maxZ: 4.5 },
+    { id: "obs-desk-6", minX: 0.5, maxX: 2.3, minZ: 3.5, maxZ: 4.5 },
+    { id: "obs-desk-4", minX: 6.3, maxX: 7.3, minZ: -0.1, maxZ: 1.7 },
     { id: "obs-desk-5", minX: 4.7, maxX: 6.5, minZ: -5.0, maxZ: -4.0 },
     { id: "obs-meeting-table", minX: -6.4, maxX: -4.4, minZ: -5.25, maxZ: -4.35 },
     { id: "obs-sofa-center", minX: -6.9, maxX: -4.8, minZ: -1.4, maxZ: 0.7 },

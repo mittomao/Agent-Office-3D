@@ -15,6 +15,7 @@ const MEETING_SEATS: Record<string, AnchorId> = {
   coder: "meeting-2",
   research: "meeting-4",
   reviewer: "meeting-5",
+  tester: "meeting-6",
 };
 
 const LOUNGE_SPOTS: Record<string, AnchorId> = {
@@ -23,6 +24,7 @@ const LOUNGE_SPOTS: Record<string, AnchorId> = {
   coder: "lounge-2",
   research: "lounge-1",
   reviewer: "lounge-2",
+  tester: "lounge-2",
 };
 
 function resolveDeskAnchor(agentId: string): AnchorId {

@@ -37,7 +37,8 @@ describe("tasks & agents REST API (mock mode)", () => {
     const agentsRes = await app.fastify.inject({ method: "GET", url: "/agents", headers });
     expect(agentsRes.statusCode).toBe(200);
     const agentsBody = agentsRes.json<{ agents: { id: string }[] }>();
-    expect(agentsBody.agents).toHaveLength(5);
+    expect(agentsBody.agents).toHaveLength(6);
+    expect(agentsBody.agents.some((a) => a.id === "tester")).toBe(true);
 
     const createRes = await app.fastify.inject({
       method: "POST",

@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-export const AgentRoleSchema = z.enum(["director", "planner", "coder", "research", "reviewer"]);
+export const AgentRoleSchema = z.enum([
+  "director",
+  "planner",
+  "coder",
+  "research",
+  "tester",
+  "reviewer",
+]);
 export type AgentRole = z.infer<typeof AgentRoleSchema>;
 
 export const AgentProfileSchema = z.object({

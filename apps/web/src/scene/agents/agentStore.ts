@@ -17,6 +17,7 @@ export const AGENT_PROFILES: readonly AgentProfile[] = [
   { id: "planner", name: "Planner", role: "planner", color: "#4C8DF6", deskId: "desk-1" },
   { id: "coder", name: "Coder", role: "coder", color: "#5BD68A", deskId: "desk-2" },
   { id: "research", name: "Research", role: "research", color: "#8B5CF6", deskId: "desk-3" },
+  { id: "tester", name: "Tester", role: "tester", color: "#06B6D4", deskId: "desk-6" },
   { id: "reviewer", name: "Reviewer", role: "reviewer", color: "#F08A5D", deskId: "desk-4" },
 ];
 

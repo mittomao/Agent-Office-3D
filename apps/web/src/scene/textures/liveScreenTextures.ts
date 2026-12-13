@@ -72,33 +72,33 @@ export function drawCenterAgentWorkScreen(
   ctx.font = '700 15px "Space Grotesk", Arial, sans-serif';
   ctx.fillText("CÔNG VIỆC NHÂN VIÊN • THỜI GIAN THỰC", 36, 26);
 
-  rows.slice(0, 5).forEach((row, idx) => {
-    const y = 46 + idx * 41;
+  rows.slice(0, 6).forEach((row, idx) => {
+    const y = 43 + idx * 34;
     ctx.fillStyle = idx % 2 === 0 ? "#0B1526" : "#0E1A2E";
-    ctx.fillRect(12, y, 488, 35);
+    ctx.fillRect(12, y, 488, 30);
 
     // Role color indicator
     ctx.fillStyle = row.color;
-    ctx.fillRect(12, y, 5, 35);
+    ctx.fillRect(12, y, 5, 30);
 
     // Agent name
     ctx.fillStyle = "#F1F5F9";
-    ctx.font = '700 14px "Space Grotesk", Arial, sans-serif';
-    ctx.fillText(row.name, 26, y + 22);
+    ctx.font = '700 13px "Space Grotesk", Arial, sans-serif';
+    ctx.fillText(row.name, 26, y + 19);
 
     // State badge
     const badge = STATE_BADGE[row.state];
     ctx.fillStyle = badge.bg;
-    ctx.fillRect(118, y + 7, 82, 21);
+    ctx.fillRect(118, y + 5, 82, 20);
     ctx.fillStyle = badge.fg;
-    ctx.font = '700 12px "Space Grotesk", Arial, sans-serif';
-    ctx.fillText(badge.label, 125, y + 21);
+    ctx.font = '700 11px "Space Grotesk", Arial, sans-serif';
+    ctx.fillText(badge.label, 125, y + 19);
 
     // Current task or tool
     ctx.fillStyle = "#CBD5E1";
-    ctx.font = '500 13px "Space Grotesk", Arial, sans-serif';
+    ctx.font = '500 12px "Space Grotesk", Arial, sans-serif';
     const label = truncateText(ctx, row.taskOrTool, 280);
-    ctx.fillText(label, 210, y + 22);
+    ctx.fillText(label, 210, y + 19);
   });
 }
 

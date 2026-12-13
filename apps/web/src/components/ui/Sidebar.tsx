@@ -31,6 +31,7 @@ const AGENT_ROLE_VI: Record<string, string> = {
   research: "Tra cứu",
   coder: "Thực thi",
   reviewer: "Kiểm duyệt",
+  tester: "Kiểm thử",
 };
 
 const AGENT_STATE_VI: Record<RobotFsmState, { label: string; textClass: string; active: boolean }> =

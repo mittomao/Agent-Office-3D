@@ -102,7 +102,36 @@ export function getMonitorScreenTexture(accentColor: string, roleLabel = "CODER"
         ctx.fillStyle = r % 2 === 0 ? "rgba(34, 197, 94, 0.38)" : "#1E2D45";
         ctx.fillRect(138, y, 100, 8);
       }
-    } else if (roleLabel === "GIÁM ĐỐC") {
+    } else if (roleLabel === "TESTER") {
+      // Browser UI & E2E QA Checklist (no source code)
+      // Browser URL bar
+      ctx.fillStyle = "#122136";
+      ctx.fillRect(10, 22, 236, 14);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(16, 26, 96, 6);
+
+      // Left: Rendered web page wireframe (Desktop + Mobile)
+      ctx.fillStyle = "#0F1A2B";
+      ctx.fillRect(10, 42, 114, 76);
+      ctx.fillStyle = "#1E2D45";
+      ctx.fillRect(16, 48, 102, 14); // hero banner
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(22, 52, 42, 6);
+      ctx.fillStyle = "#1E2D45";
+      ctx.fillRect(16, 68, 48, 42); // card 1
+      ctx.fillRect(70, 68, 48, 42); // card 2
+
+      // Right: E2E QA PASS checklist
+      ctx.fillStyle = "#0F1A2B";
+      ctx.fillRect(132, 42, 114, 76);
+      for (let r = 0; r < 4; r += 1) {
+        const y = 49 + r * 17;
+        ctx.fillStyle = "#4ADE80";
+        ctx.fillRect(140, y, 8, 8); // green PASS box
+        ctx.fillStyle = r === 0 ? accentColor : "#CBD5E1";
+        ctx.fillRect(154, y + 2, 78, 4);
+      }
+    } else if (roleLabel === "GIÁM ĐỐC" || roleLabel === "MANAGER") {
       // Executive KPI & Bar Charts
       const kpis = [
         { x: 12, c: "#F59E0B" },

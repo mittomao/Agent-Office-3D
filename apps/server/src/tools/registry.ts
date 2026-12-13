@@ -1,6 +1,7 @@
 import { Type, type FunctionDeclaration } from "@google/genai";
 import { z } from "zod";
 import { getGenAiClient } from "../agents/genaiClient.js";
+import { auditPageInBrowser, interactInBrowser } from "./browserTester.js";
 import {
   listSafeFiles,
   readSafeFile,
@@ -15,7 +16,9 @@ export type ToolName =
   | "list_files"
   | "run_command"
   | "search_text"
-  | "web_search";
+  | "web_search"
+  | "browser_audit"
+  | "browser_interact";
 
 export const TOOL_DECLARATIONS: Record<ToolName, FunctionDeclaration> = {
   read_file: {
@@ -91,6 +94,55 @@ export const TOOL_DECLARATIONS: Record<ToolName, FunctionDeclaration> = {
       required: ["query"],
     },
   },
+  browser_audit: {
+    name: "browser_audit",
+    description:
+      "Open a rendered HTML page in a headless browser on Desktop (1280x800) and Mobile (390x844) to audit layout overflow, loaded stylesheets, broken local assets/images, console/JS errors, and visible interactive elements without reading source code.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        entryPath: {
+          type: Type.STRING,
+          description: "Relative workspace path to the HTML entry file (e.g. 'Travel website/index.html').",
+        },
+      },
+      required: ["entryPath"],
+    },
+  },
+  browser_interact: {
+    name: "browser_interact",
+    description:
+      "Execute real user interactions (click, fill, select, press, setViewport, wait) on a rendered HTML page in a headless browser and observe UI changes, dialogs/toasts, and runtime errors.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        entryPath: {
+          type: Type.STRING,
+          description: "Relative workspace path to the HTML entry file.",
+        },
+        actions: {
+          type: Type.ARRAY,
+          description: "Up to 10 sequential UI actions to test.",
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              type: {
+                type: Type.STRING,
+                description: "One of: setViewport, click, fill, select, press, wait",
+              },
+              selector: { type: Type.STRING, description: "CSS selector for click/fill/select/press." },
+              value: { type: Type.STRING, description: "Value for fill/select." },
+              key: { type: Type.STRING, description: "Key name for press (e.g. 'Enter')." },
+              viewport: { type: Type.STRING, description: "'desktop' or 'mobile' for setViewport." },
+              ms: { type: Type.NUMBER, description: "Wait duration in ms (0-2000)." },
+            },
+            required: ["type"],
+          },
+        },
+      },
+      required: ["entryPath", "actions"],
+    },
+  },
 };
 
 const ReadArgsSchema = z.object({ path: z.string().min(1) });
@@ -106,6 +158,21 @@ const SearchTextArgsSchema = z.object({
 });
 const WebSearchArgsSchema = z.object({
   query: z.string().min(1),
+});
+const BrowserAuditArgsSchema = z.object({
+  entryPath: z.string().min(1),
+});
+const BrowserActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("setViewport"), viewport: z.enum(["desktop", "mobile"]) }),
+  z.object({ type: z.literal("click"), selector: z.string().min(1) }),
+  z.object({ type: z.literal("fill"), selector: z.string().min(1), value: z.string() }),
+  z.object({ type: z.literal("select"), selector: z.string().min(1), value: z.string() }),
+  z.object({ type: z.literal("press"), selector: z.string().min(1), key: z.string().min(1) }),
+  z.object({ type: z.literal("wait"), ms: z.number().finite().min(0).max(2000) }),
+]);
+const BrowserInteractArgsSchema = z.object({
+  entryPath: z.string().min(1),
+  actions: z.array(BrowserActionSchema).min(1).max(10),
 });
 
 export interface ToolExecutionOptions {
@@ -265,6 +332,16 @@ export async function executeSandboxedTool(
         currentDate: { solar: solarDate, lunar: lunarDate },
         sources: fallbackSources,
       };
+    }
+    case "browser_audit": {
+      const { entryPath } = BrowserAuditArgsSchema.parse(rawArgs);
+      const result = await auditPageInBrowser(workspaceRoot, entryPath);
+      return result as unknown as Record<string, unknown>;
+    }
+    case "browser_interact": {
+      const { entryPath, actions } = BrowserInteractArgsSchema.parse(rawArgs);
+      const result = await interactInBrowser(workspaceRoot, entryPath, actions);
+      return result as unknown as Record<string, unknown>;
     }
   }
 }

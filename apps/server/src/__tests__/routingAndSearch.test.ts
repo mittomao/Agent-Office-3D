@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { AGENT_ROLES } from "../agents/roles.js";
 import { resolveRoute } from "../queue/taskQueue.js";
 import {
   applyDefaultOutputFolder,
@@ -33,6 +34,28 @@ describe("dynamic role routing & workspace search", () => {
     expect(route.needResearch).toBe(false);
     expect(route.needCoder).toBe(true);
     expect(route.needReviewer).toBe(true);
+    expect(route.needTester).toBe(false);
+  });
+
+  it("activates tester only for web UI deliverables and keeps Tester free of code/file tools", () => {
+    const webRoute = resolveRoute(
+      "Tạo website du lịch",
+      "Có nút đặt tour và modal",
+      "Kế hoạch.\n[ROUTE: research=false, coder=true, reviewer=true, tester=true]",
+    );
+    expect(webRoute.needTester).toBe(true);
+
+    const docRoute = resolveRoute(
+      "Viết kế hoạch marketing Q3",
+      "Xuất báo cáo markdown",
+      "Kế hoạch.\n[ROUTE: research=false, coder=true, reviewer=true, tester=false]",
+    );
+    expect(docRoute.needTester).toBe(false);
+
+    expect(AGENT_ROLES.tester.allowedTools).toEqual(["browser_audit", "browser_interact"]);
+    expect(AGENT_ROLES.tester.allowedTools).not.toContain("read_file");
+    expect(AGENT_ROLES.tester.allowedTools).not.toContain("write_file");
+    expect(AGENT_ROLES.tester.allowedTools).not.toContain("run_command");
   });
 
   it("searches text safely inside workspace sandbox", async () => {

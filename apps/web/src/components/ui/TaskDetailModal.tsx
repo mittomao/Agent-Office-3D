@@ -131,6 +131,7 @@ export function TaskDetailModal({
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedRich, setCopiedRich] = useState(false);
@@ -141,6 +142,7 @@ export function TaskDetailModal({
 
   useEffect(() => {
     setConfirmDelete(false);
+    setDescExpanded(false);
     setToolsExpanded(null);
   }, [task?.id]);
 
@@ -365,7 +367,26 @@ export function TaskDetailModal({
               </span>
             </div>
             {task.description && (
-              <p className="mt-1 text-xs text-slate-400">{task.description}</p>
+              <div className="mt-1">
+                <p
+                  className={`whitespace-pre-wrap break-words text-xs text-slate-400 ${
+                    descExpanded ? "max-h-36 overflow-y-auto pr-1" : "line-clamp-3"
+                  }`}
+                >
+                  {task.description}
+                </p>
+                {(task.description.length > 180 || task.description.includes("\n")) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDescExpanded((prev) => !prev);
+                    }}
+                    className="mt-1 text-[11px] font-medium text-[#4C8DF6] hover:underline"
+                  >
+                    {descExpanded ? "Thu gọn mô tả" : "Xem đầy đủ mô tả"}
+                  </button>
+                )}
+              </div>
             )}
             <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-400">
               <span className="rounded bg-[#0F141B] px-2 py-0.5 font-mono">{task.id}</span>
@@ -477,9 +498,9 @@ export function TaskDetailModal({
           </div>
         </div>
 
-        <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-2">
+        <div className="grid min-h-[240px] flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-2">
           {/* Left: Agent outputs & tool calls */}
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div>
               <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 <MessageSquare className="h-3.5 w-3.5 text-[#5BD68A]" aria-hidden="true" />
@@ -607,7 +628,7 @@ export function TaskDetailModal({
           </div>
 
           {/* Right: Workspace files changed by this task + preview */}
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-col">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 <FileText className="h-3.5 w-3.5 text-[#8B5CF6]" aria-hidden="true" />

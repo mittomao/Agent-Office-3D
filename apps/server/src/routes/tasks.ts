@@ -51,7 +51,14 @@ const PutWorkspaceFileBodySchema = z.object({
 
 const MAX_WORKSPACE_FILE_BYTES = 512_000;
 
-const VALID_ROLES = new Set<AgentRole>(["director", "planner", "research", "coder", "reviewer"]);
+const VALID_ROLES = new Set<AgentRole>([
+  "director",
+  "planner",
+  "research",
+  "coder",
+  "tester",
+  "reviewer",
+]);
 
 export function registerTaskRoutes(
   fastify: FastifyInstance,

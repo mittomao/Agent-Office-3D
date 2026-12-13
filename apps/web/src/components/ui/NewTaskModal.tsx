@@ -174,6 +174,9 @@ const BUDGET_PRESETS: readonly { label: string; sub: string; value: number }[] =
 const SEARCH_KEYWORDS_RE =
   /\b(search|research|lookup|find|investigate|compare|trend|trends|news|price|prices)\b|tìm kiếm|tìm hiểu|tra cứu|nghiên cứu|tổng hợp|so sánh|giá vàng|tin tức|mới nhất|xu hướng/i;
 
+const WEB_UI_KEYWORDS_RE =
+  /\b(web|website|html|css|landing\s*page|ui|ux|dashboard|frontend|webpage|form|modal)\b|trang web|website|giao diện|landing page/i;
+
 const EXPLICIT_PATH_OVERRIDE_RE =
   /(?:^|[\s"'`([,])([a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+)|thư mục gốc|root folder|root dir|lưu vào thư mục|lưu ở thư mục|lưu tại thư mục|save (?:in|to|into) (?:folder|dir|directory)/i;
 
@@ -381,11 +384,13 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
 
   const expectedPipeline = useMemo(() => {
     const needResearch = SEARCH_KEYWORDS_RE.test(`${title} ${description}`);
+    const needTester = WEB_UI_KEYWORDS_RE.test(`${title} ${description}`);
     const ids: string[] = [];
     if (priority === "important") ids.push("director");
     ids.push("planner");
     if (needResearch) ids.push("research");
     ids.push("coder", "reviewer");
+    if (needTester) ids.push("tester");
     return ids
       .map((id) => AGENT_PROFILES.find((a) => a.id === id))
       .filter((a): a is NonNullable<typeof a> => Boolean(a));
