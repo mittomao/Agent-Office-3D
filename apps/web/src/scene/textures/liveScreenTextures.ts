@@ -251,3 +251,91 @@ export function drawCompanyMarqueeSign(
   drawRoundedRect(22, 22, 468, 116, 18);
   ctx.stroke();
 }
+
+export interface YouTubeScreenOptions {
+  title: string;
+  subtitle: string;
+  isPlaying: boolean;
+  phase: number;
+}
+
+export function drawYouTubeMusicScreen(
+  ctx: CanvasRenderingContext2D | null,
+  options: YouTubeScreenOptions,
+): void {
+  if (!ctx) return;
+  const w = 512;
+  const h = 256;
+
+  // Deep dark studio gradient backdrop
+  ctx.fillStyle = "#090B12";
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = options.isPlaying ? "#E11D48" : "#334155";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+
+  // Top YouTube header bar
+  ctx.fillStyle = "#16111D";
+  ctx.fillRect(4, 4, w - 8, 38);
+
+  // YouTube play badge
+  ctx.fillStyle = "#EF4444";
+  ctx.fillRect(16, 12, 32, 22);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.moveTo(28, 17);
+  ctx.lineTo(28, 29);
+  ctx.lineTo(38, 23);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "#F8FAFC";
+  ctx.font = '700 15px "Space Grotesk", Arial, sans-serif';
+  ctx.fillText(
+    options.isPlaying ? "YOUTUBE MUSIC • ĐANG PHÁT" : "YOUTUBE MUSIC • TẠM DỪNG",
+    58,
+    28,
+  );
+
+  // Status pill
+  ctx.fillStyle = options.isPlaying ? "#14532D" : "#1E293B";
+  ctx.fillRect(392, 12, 102, 22);
+  ctx.fillStyle = options.isPlaying ? "#4ADE80" : "#94A3B8";
+  ctx.font = '700 11px "Space Grotesk", Arial, sans-serif';
+  ctx.fillText(options.isPlaying ? "● TRỰC TIẾP" : "❚❚ PAUSE", 404, 27);
+
+  // Track title & subtitle
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = '800 22px "Space Grotesk", Arial, sans-serif';
+  ctx.fillText(truncateText(ctx, options.title, 468), 22, 82);
+
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = '500 14px "Space Grotesk", Arial, sans-serif';
+  ctx.fillText(truncateText(ctx, options.subtitle, 468), 22, 108);
+
+  // Live animated equalizer bars
+  const barCount = 22;
+  const barWidth = 14;
+  const gap = 7;
+  const startX = 24;
+  const baseY = 216;
+  for (let i = 0; i < barCount; i += 1) {
+    const rawWave = options.isPlaying
+      ? 0.25 + 0.75 * Math.abs(Math.sin(options.phase * 2.4 + i * 0.55) * Math.cos(options.phase * 1.1 + i * 0.25))
+      : 0.14;
+    const barHeight = Math.round(12 + rawWave * 74);
+    const x = startX + i * (barWidth + gap);
+    ctx.fillStyle = i % 3 === 0 ? "#FB7185" : i % 2 === 0 ? "#F43F5E" : "#38BDF8";
+    ctx.fillRect(x, baseY - barHeight, barWidth, barHeight);
+  }
+
+  // Bottom progress track
+  ctx.fillStyle = "#1E293B";
+  ctx.fillRect(22, 232, 468, 6);
+  ctx.fillStyle = "#EF4444";
+  const progressWidth = options.isPlaying
+    ? 120 + Math.round(((Math.sin(options.phase * 0.4) + 1) / 2) * 320)
+    : 140;
+  ctx.fillRect(22, 232, progressWidth, 6);
+}

@@ -1,6 +1,7 @@
 import { Html, RoundedBox } from "@react-three/drei";
 import { useRef, useState } from "react";
 import type * as THREE from "three";
+import { useMusicStore } from "../../stores/musicStore";
 import type { RobotFsmState } from "../agents/agentStore";
 import { useRobotAnimation } from "./useRobotAnimation";
 
@@ -52,7 +53,8 @@ export function Robot({
     getRuntimeState ?? (() => state),
   );
 
-  const badge = STATE_BADGES[state];
+  const isMusicPlaying = useMusicStore((s) => s.isPlaying);
+  const badge = isMusicPlaying ? { icon: "🎧", label: "Chill" } : STATE_BADGES[state];
 
   return (
     <group

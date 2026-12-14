@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import type { RefObject } from "react";
 import * as THREE from "three";
+import { useMusicStore } from "../../stores/musicStore";
 import type { RobotFsmState } from "../agents/agentStore";
 
 export interface RobotSkeletonRefs {
@@ -85,6 +86,12 @@ export function useRobotAnimation(
         targetArmRPitch = -0.85;
         break;
       }
+    }
+
+    if (useMusicStore.getState().isPlaying && state !== "walking") {
+      targetHeadPitch += Math.sin(t * 5.2) * 0.09;
+      targetHeadRoll += Math.sin(t * 2.6) * 0.08;
+      targetTorsoY += Math.abs(Math.sin(t * 2.6)) * 0.015;
     }
 
     const body = refs.body.current;

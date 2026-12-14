@@ -2,6 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { apiFetch } from "../../lib/api";
 import { useEventStore, type ApiTaskSummary } from "../../stores/eventStore";
+import { PRESET_MUSIC_TRACKS, useMusicStore } from "../../stores/musicStore";
 import { useOfficeThemeStore } from "../../stores/officeThemeStore";
 import { AGENT_PROFILES, useAgentUiStore } from "../agents/agentStore";
 import { FLOOR_SIZE } from "../layout";
@@ -11,6 +12,7 @@ import {
   drawCompanyMarqueeSign,
   drawMeetingTodoScreen,
   drawTokenTelemetryScreen,
+  drawYouTubeMusicScreen,
 } from "../textures/liveScreenTextures";
 import {
   getNightSkylineTexture,
@@ -40,6 +42,21 @@ export function BackWalls() {
   const companyMarquee = useMemo(() => createLiveCanvasTexture(512, 160), []);
   const marqueeScrollRef = useRef(0);
   const marqueeTimerRef = useRef(0);
+  const musicPhaseRef = useRef(0);
+  const musicTimerRef = useRef(0);
+
+  const isMusicPlaying = useMusicStore((s) => s.isPlaying);
+  const musicScreenMode = useMusicStore((s) => s.screenMode);
+  const currentTrackId = useMusicStore((s) => s.currentTrackId);
+  const customTracks = useMusicStore((s) => s.customTracks);
+  const currentTrack = useMemo(
+    () =>
+      [...customTracks, ...PRESET_MUSIC_TRACKS].find((t) => t.id === currentTrackId) ??
+      PRESET_MUSIC_TRACKS[0],
+    [customTracks, currentTrackId],
+  );
+  const showYouTubeScreen =
+    musicScreenMode === "youtube" || (musicScreenMode === "auto" && isMusicPlaying);
 
   const snapshots = useAgentUiStore((s) => s.snapshots);
   const liveTasks = useEventStore((s) => s.tasks);
@@ -61,10 +78,26 @@ export function BackWalls() {
   useFrame((_, delta) => {
     marqueeScrollRef.current += delta * 110;
     marqueeTimerRef.current += delta;
-    if (marqueeTimerRef.current < 0.033) return;
-    marqueeTimerRef.current = 0;
-    drawCompanyMarqueeSign(companyMarquee.ctx, marqueeScrollRef.current);
-    companyMarquee.texture.needsUpdate = true;
+    if (marqueeTimerRef.current >= 0.033) {
+      marqueeTimerRef.current = 0;
+      drawCompanyMarqueeSign(companyMarquee.ctx, marqueeScrollRef.current);
+      companyMarquee.texture.needsUpdate = true;
+    }
+
+    if (showYouTubeScreen && isMusicPlaying && currentTrack) {
+      musicPhaseRef.current += delta * 3.2;
+      musicTimerRef.current += delta;
+      if (musicTimerRef.current >= 0.065) {
+        musicTimerRef.current = 0;
+        drawYouTubeMusicScreen(centerScreen.ctx, {
+          title: currentTrack.title,
+          subtitle: currentTrack.subtitle,
+          isPlaying: true,
+          phase: musicPhaseRef.current,
+        });
+        centerScreen.texture.needsUpdate = true;
+      }
+    }
   });
 
   useEffect(() => {
@@ -106,23 +139,32 @@ export function BackWalls() {
     }
     const allTasks = Array.from(mergedMap.values());
 
-    // 1. Center screen: live per-agent current work
-    const agentRows = AGENT_PROFILES.map((profile) => {
-      const snap = snapshots[profile.id];
-      const runningTask = allTasks.find(
-        (t) => t.status === "running" && t.assigneeId === profile.id,
-      );
-      const toolText = agentTools[profile.id];
-      const taskOrTool =
-        runningTask?.title ?? toolText ?? snap?.speechText ?? "Chờ phân công tác vụ";
-      return {
-        name: profile.name,
-        color: profile.color,
-        state: snap?.state ?? "idle",
-        taskOrTool,
-      };
-    });
-    drawCenterAgentWorkScreen(centerScreen.ctx, agentRows);
+    // 1. Center screen: YouTube Music or live per-agent current work
+    if (showYouTubeScreen && currentTrack) {
+      drawYouTubeMusicScreen(centerScreen.ctx, {
+        title: currentTrack.title,
+        subtitle: currentTrack.subtitle,
+        isPlaying: isMusicPlaying,
+        phase: musicPhaseRef.current,
+      });
+    } else {
+      const agentRows = AGENT_PROFILES.map((profile) => {
+        const snap = snapshots[profile.id];
+        const runningTask = allTasks.find(
+          (t) => t.status === "running" && t.assigneeId === profile.id,
+        );
+        const toolText = agentTools[profile.id];
+        const taskOrTool =
+          runningTask?.title ?? toolText ?? snap?.speechText ?? "Chờ phân công tác vụ";
+        return {
+          name: profile.name,
+          color: profile.color,
+          state: snap?.state ?? "idle",
+          taskOrTool,
+        };
+      });
+      drawCenterAgentWorkScreen(centerScreen.ctx, agentRows);
+    }
     centerScreen.texture.needsUpdate = true;
 
     // 2. Meeting room screen: todo & running tasks
@@ -146,7 +188,18 @@ export function BackWalls() {
       allTasks.length > 0 ? allTasks.reduce((sum, t) => sum + t.tokenBudget, 0) : 40000;
     drawTokenTelemetryScreen(telemetryScreen.ctx, totalUsed, totalBudget);
     telemetryScreen.texture.needsUpdate = true;
-  }, [agentTools, apiTasks, centerScreen, liveTasks, meetingScreen, snapshots, telemetryScreen]);
+  }, [
+    agentTools,
+    apiTasks,
+    centerScreen,
+    currentTrack,
+    isMusicPlaying,
+    liveTasks,
+    meetingScreen,
+    showYouTubeScreen,
+    snapshots,
+    telemetryScreen,
+  ]);
 
   return (
     <group name="office-walls">

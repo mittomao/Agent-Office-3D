@@ -9,6 +9,7 @@ import {
 import { FLOOR_SIZE } from "../../scene/layout";
 import type { AuthUser } from "../../stores/authStore";
 import type { ConnectionStatus } from "../../stores/eventStore";
+import { useMusicStore } from "../../stores/musicStore";
 import { CostDashboard } from "./CostDashboard";
 import { TaskBoard } from "./TaskBoard";
 import type { TaskDetailItem } from "./TaskDetailModal";
@@ -46,6 +47,7 @@ export function MobileOfficeView({
 }: MobileOfficeViewProps) {
   const [tab, setTab] = useState<MobileTab>("office");
   const snapshots = useAgentUiStore((s) => s.snapshots);
+  const isMusicPlaying = useMusicStore((s) => s.isPlaying);
   const [coords, setCoords] = useState<Record<string, { x: number; z: number }>>({});
 
   useEffect(() => {
@@ -166,7 +168,7 @@ export function MobileOfficeView({
                       <div>
                         <div className="text-sm font-semibold">{agent.name}</div>
                         <div className="text-xs text-slate-400">
-                          {STATE_LABELS[snap?.state ?? "idle"]}
+                          {isMusicPlaying ? "Chill" : STATE_LABELS[snap?.state ?? "idle"]}
                         </div>
                       </div>
                     </div>

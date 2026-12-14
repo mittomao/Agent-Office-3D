@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
+import { useMusicStore } from "../../stores/musicStore";
 
 interface AgentPersonalMetrics {
   turns: number;
@@ -30,6 +31,7 @@ interface AgentDetailPanelProps {
 export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
   const profile = AGENT_PROFILES.find((a) => a.id === agentId);
   const snapshot = useAgentUiStore((s) => s.snapshots[agentId]);
+  const isMusicPlaying = useMusicStore((s) => s.isPlaying);
   const events = useEventStore((s) => s.events);
   const [activeModel, setActiveModel] = useState<string>("");
   const [isAuto, setIsAuto] = useState<boolean>(true);
@@ -121,7 +123,7 @@ export function AgentDetailPanel({ agentId, onClose }: AgentDetailPanelProps) {
       <div className="mb-4 rounded-xl border border-slate-800 bg-[#0F141B] p-3">
         <div className="text-[11px] text-slate-400">Trạng thái hiện tại</div>
         <div className="mt-1 text-sm font-semibold text-slate-100">
-          {STATE_LABELS[snapshot?.state ?? "idle"]}
+          {isMusicPlaying ? "Chill (Đang nghe nhạc)" : STATE_LABELS[snapshot?.state ?? "idle"]}
         </div>
         {snapshot?.speechText && (
           <div className="mt-2 flex items-start gap-2 rounded-lg bg-[#1A212C] p-2 text-xs text-slate-200">

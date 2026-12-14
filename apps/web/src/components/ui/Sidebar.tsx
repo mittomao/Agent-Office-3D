@@ -15,6 +15,7 @@ import {
 import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
 import type { AuthUser } from "../../stores/authStore";
 import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
+import { useMusicStore } from "../../stores/musicStore";
 
 export type ActiveTab = "office" | "tasks" | "files" | "costs" | "logs";
 
@@ -74,6 +75,7 @@ export function Sidebar({
   onToggleCollapse,
 }: SidebarProps) {
   const snapshots = useAgentUiStore((s) => s.snapshots);
+  const isMusicPlaying = useMusicStore((s) => s.isPlaying);
   const serverMode = useEventStore((s) => s.serverMode);
   const liveTasks = useEventStore((s) => s.tasks);
   const apiTasks = useEventStore((s) => s.apiTasks);
@@ -272,7 +274,9 @@ export function Sidebar({
         <div className="space-y-1.5">
           {AGENT_PROFILES.map((agent) => {
             const snap = snapshots[agent.id];
-            const stateInfo = AGENT_STATE_VI[snap?.state ?? "idle"];
+            const stateInfo = isMusicPlaying
+              ? { label: "Chill", textClass: "text-rose-300", active: true }
+              : AGENT_STATE_VI[snap?.state ?? "idle"];
             const active = selectedAgentId === agent.id;
             return (
               <button

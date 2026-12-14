@@ -8,6 +8,7 @@ import { CostDashboard } from "./components/ui/CostDashboard";
 import { MobileOfficeView } from "./components/ui/MobileOfficeView";
 import { NewTaskModal, type NewTaskDraft } from "./components/ui/NewTaskModal";
 import { OfficeCustomizer } from "./components/ui/OfficeCustomizer";
+import { OfficeMusicPlayer } from "./components/ui/OfficeMusicPlayer";
 import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
 import { ReplayControls } from "./components/ui/ReplayControls";
 import { ShortcutsModal } from "./components/ui/ShortcutsModal";
@@ -359,6 +360,7 @@ function AuthenticatedWorkspace() {
           setActiveTab(watchInOffice ? "office" : "tasks");
         }}
       />
+      <OfficeMusicPlayer />
     </>
   );
 }
