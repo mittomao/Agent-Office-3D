@@ -1,4 +1,4 @@
-import { Palette, Volume2, VolumeX, X } from "lucide-react";
+import { Bell, BellOff, Palette, Volume2, VolumeX, X } from "lucide-react";
 import { useState } from "react";
 import {
   useOfficeThemeStore,
@@ -6,6 +6,10 @@ import {
   type LightingPreset,
   type QualityPreset,
 } from "../../stores/officeThemeStore";
+import {
+  isDesktopNotificationSupported,
+  requestDesktopNotificationPermission,
+} from "../../utils/desktopNotifications";
 import { playUiClick } from "../../utils/soundEffects";
 
 const LIGHTING_OPTIONS: readonly { id: LightingPreset; label: string }[] = [
@@ -33,11 +37,22 @@ export function OfficeCustomizer() {
   const qualityPreset = useOfficeThemeStore((s) => s.qualityPreset);
   const showNeonRugs = useOfficeThemeStore((s) => s.showNeonRugs);
   const soundEnabled = useOfficeThemeStore((s) => s.soundEnabled);
+  const notificationsEnabled = useOfficeThemeStore((s) => s.notificationsEnabled);
   const setLightingPreset = useOfficeThemeStore((s) => s.setLightingPreset);
   const setFloorStyle = useOfficeThemeStore((s) => s.setFloorStyle);
   const setQualityPreset = useOfficeThemeStore((s) => s.setQualityPreset);
   const toggleNeonRugs = useOfficeThemeStore((s) => s.toggleNeonRugs);
   const toggleSound = useOfficeThemeStore((s) => s.toggleSound);
+  const setNotificationsEnabled = useOfficeThemeStore((s) => s.setNotificationsEnabled);
+
+  const handleToggleNotifications = async () => {
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false);
+      return;
+    }
+    const perm = await requestDesktopNotificationPermission();
+    setNotificationsEnabled(perm === "granted");
+  };
 
   return (
     <div className="absolute left-4 top-3 z-20 flex items-start gap-2">
@@ -70,6 +85,25 @@ export function OfficeCustomizer() {
         )}
         <span>{soundEnabled ? "Âm thanh: Bật" : "Âm thanh: Tắt"}</span>
       </button>
+
+      {isDesktopNotificationSupported() && (
+        <button
+          type="button"
+          onClick={() => {
+            void handleToggleNotifications();
+          }}
+          title="Nhận thông báo trình duyệt khi tác vụ hoàn thành hoặc cần duyệt lúc bạn đang ở tab khác"
+          aria-label={notificationsEnabled ? "Tắt thông báo trình duyệt" : "Bật thông báo trình duyệt"}
+          className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-[#1A212C]/90 px-2.5 py-1.5 text-xs font-medium text-slate-200 shadow-lg backdrop-blur hover:border-[#4C8DF6]"
+        >
+          {notificationsEnabled ? (
+            <Bell className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          ) : (
+            <BellOff className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+          )}
+          <span>{notificationsEnabled ? "Thông báo: Bật" : "Thông báo: Tắt"}</span>
+        </button>
+      )}
 
       {open && (
         <div

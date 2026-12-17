@@ -14,10 +14,16 @@ describe("apps/server", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    const body = response.json<{ status: string; mockMode: boolean; uptimeSec: number }>();
+    const body = response.json<{
+      status: string;
+      mockMode: boolean;
+      uptimeSec: number;
+      services: { database: string; redis: string };
+    }>();
     expect(body.status).toBe("ok");
     expect(body.mockMode).toBe(true);
     expect(typeof body.uptimeSec).toBe("number");
+    expect(body.services).toEqual({ database: "mock", redis: "mock" });
 
     await app.closeAll();
   });

@@ -29,11 +29,13 @@ import { createTaskOrchestrator, type TaskOrchestrator } from "./queue/taskQueue
 import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { closeSharedBrowser } from "./tools/browserTester.js";
 
 interface WsClient {
   readyState: number;
   OPEN: number;
   send: (data: string) => void;
+  close: (code?: number, reason?: string) => void;
 }
 
 export interface AppServer {
@@ -46,6 +48,7 @@ export interface AppServer {
 
 const WsQuerySchema = z.object({
   lastSeq: z.coerce.number().int().nonnegative().optional(),
+  token: z.string().optional(),
 });
 
 export async function buildServer(config: ServerConfig): Promise<AppServer> {
@@ -53,7 +56,7 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
   await fastify.register(websocket);
   registerRateLimiting(fastify);
 
-  const clients = new Set<WsClient>();
+  const clients = new Map<WsClient, string>();
   let dbConn: DbConnection | null = null;
   const pubsub: EventPubSub = config.mockMode
     ? createInMemoryPubSub()
@@ -61,11 +64,11 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
 
   let store: OfficeStore;
   if (config.mockMode) {
-    store = new InMemoryOfficeStore((env) => pubsub.publish(env));
+    store = new InMemoryOfficeStore((env, ownerUserId) => pubsub.publish(env, ownerUserId));
   } else {
     dbConn = createDbConnection(config.databaseUrl);
     await ensureUserIsolationSchema(dbConn.pool);
-    store = new PostgresOfficeStore(dbConn.db, (env) => pubsub.publish(env));
+    store = new PostgresOfficeStore(dbConn.db, (env, ownerUserId) => pubsub.publish(env, ownerUserId));
   }
 
   const memoryStore = new MemoryStore(
@@ -81,9 +84,12 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
   await authService.init();
   const mockRunner = config.mockMode ? new MockEventRunner() : null;
 
-  const broadcast = (envelope: EventEnvelope): void => {
+  const broadcast = (envelope: EventEnvelope, ownerUserId?: string): void => {
     const payload = JSON.stringify(envelope);
-    for (const client of clients) {
+    for (const [client, clientUserId] of clients.entries()) {
+      if (ownerUserId && clientUserId !== ownerUserId) {
+        continue;
+      }
       if (client.readyState === client.OPEN) {
         client.send(payload);
       }
@@ -95,18 +101,48 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
     mockRunner.subscribe(broadcast);
   }
 
-  fastify.get("/health", () => {
-    return {
-      status: "ok",
-      mockMode: config.mockMode,
-      model: config.mockMode ? "mock" : config.geminiModel,
+  fastify.get("/health", async (_request, reply) => {
+    if (config.mockMode) {
+      return {
+        status: "ok",
+        mockMode: true,
+        model: "mock",
+        uptimeSec: Math.floor(process.uptime()),
+        services: {
+          database: "mock",
+          redis: "mock",
+        },
+      };
+    }
+
+    let dbStatus: "ok" | "error" = "ok";
+    if (dbConn) {
+      try {
+        await dbConn.pool.query("SELECT 1");
+      } catch {
+        dbStatus = "error";
+      }
+    }
+
+    const redisOk = await pubsub.ping();
+    const redisStatus: "ok" | "error" = redisOk ? "ok" : "error";
+    const healthy = dbStatus === "ok" && redisStatus === "ok";
+
+    return reply.code(healthy ? 200 : 503).send({
+      status: healthy ? "ok" : "degraded",
+      mockMode: false,
+      model: config.geminiModel,
       uptimeSec: Math.floor(process.uptime()),
-    };
+      services: {
+        database: dbStatus,
+        redis: redisStatus,
+      },
+    });
   });
 
   registerAuthRoutes(fastify, authService);
 
-  const PROTECTED_PREFIXES = ["/tasks", "/agents", "/approvals", "/workspace"];
+  const PROTECTED_PREFIXES = ["/tasks", "/agents", "/approvals", "/workspace", "/metrics"];
   fastify.addHook("onRequest", async (request, reply) => {
     const pathOnly = request.url.split("?")[0] ?? request.url;
     if (!PROTECTED_PREFIXES.some((prefix) => pathOnly === prefix || pathOnly.startsWith(`${prefix}/`))) {
@@ -125,13 +161,24 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
   registerApprovalRoutes(fastify);
 
   fastify.get("/ws", { websocket: true }, (socket, request) => {
-    clients.add(socket);
-    fastify.log.info({ clientCount: clients.size }, "WebSocket client connected");
-
     const parsedQuery = WsQuerySchema.safeParse(request.query);
+    const header = request.headers.authorization;
+    const headerToken = header?.startsWith("Bearer ") ? header.slice(7) : "";
+    const queryToken = parsedQuery.success ? (parsedQuery.data.token ?? "") : "";
+    const token = queryToken || headerToken;
+    const user = token ? authService.verifyToken(token) : null;
+
+    if (!user) {
+      socket.close(4401, "Unauthorized");
+      return;
+    }
+
+    clients.set(socket, user.id);
+    fastify.log.info({ clientCount: clients.size, userId: user.id }, "WebSocket client connected");
+
     const lastSeq = parsedQuery.success ? parsedQuery.data.lastSeq : undefined;
     if (lastSeq !== undefined) {
-      void store.getEventsSince(lastSeq).then((missed) => {
+      void store.getEventsSince(lastSeq, 500, user.id).then((missed) => {
         for (const envelope of missed) {
           if (socket.readyState === socket.OPEN) {
             socket.send(JSON.stringify(envelope));
@@ -178,6 +225,7 @@ export async function buildServer(config: ServerConfig): Promise<AppServer> {
     unsubPubSub();
     mockRunner?.stop();
     await orchestrator.close();
+    await closeSharedBrowser();
     await pubsub.close();
     if (dbConn) {
       await dbConn.close();

@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { resolveSafePath, SandboxViolationError } from "./workspaceSandbox.js";
 
 const VIRTUAL_ORIGIN = "http://workspace.local";
 const NAV_TIMEOUT_MS = 12_000;
 const ACTION_TIMEOUT_MS = 4_000;
+const BROWSER_IDLE_TTL_MS = 60_000;
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -72,6 +73,11 @@ function isBlockedExternalUrl(rawUrl: string): boolean {
   }
 }
 
+let sharedBrowser: Browser | null = null;
+let sharedBrowserPromise: Promise<Browser> | null = null;
+let activeBrowserContexts = 0;
+let idleBrowserTimer: ReturnType<typeof setTimeout> | null = null;
+
 async function launchSandboxedBrowser(): Promise<Browser> {
   const launchArgs = ["--no-sandbox", "--disable-dev-shm-usage"];
   const explicitBin = process.env.CHROME_BIN?.trim();
@@ -82,6 +88,59 @@ async function launchSandboxedBrowser(): Promise<Browser> {
     return await chromium.launch({ headless: true, args: launchArgs });
   } catch {
     return chromium.launch({ channel: "chrome", headless: true, args: launchArgs });
+  }
+}
+
+async function acquireSharedBrowser(): Promise<Browser> {
+  if (idleBrowserTimer) {
+    clearTimeout(idleBrowserTimer);
+    idleBrowserTimer = null;
+  }
+  if (sharedBrowser?.isConnected()) {
+    activeBrowserContexts += 1;
+    return sharedBrowser;
+  }
+  sharedBrowserPromise ??= launchSandboxedBrowser()
+    .then((b) => {
+      sharedBrowser = b;
+      b.on("disconnected", () => {
+        if (sharedBrowser === b) sharedBrowser = null;
+      });
+      return b;
+    })
+    .finally(() => {
+      sharedBrowserPromise = null;
+    });
+  const browser = await sharedBrowserPromise;
+  activeBrowserContexts += 1;
+  return browser;
+}
+
+function releaseSharedBrowser(): void {
+  activeBrowserContexts = Math.max(0, activeBrowserContexts - 1);
+  if (activeBrowserContexts === 0 && sharedBrowser?.isConnected()) {
+    if (idleBrowserTimer) clearTimeout(idleBrowserTimer);
+    idleBrowserTimer = setTimeout(() => {
+      idleBrowserTimer = null;
+      if (activeBrowserContexts === 0 && sharedBrowser) {
+        const toClose = sharedBrowser;
+        sharedBrowser = null;
+        void toClose.close().catch(() => undefined);
+      }
+    }, BROWSER_IDLE_TTL_MS);
+    idleBrowserTimer.unref();
+  }
+}
+
+export async function closeSharedBrowser(): Promise<void> {
+  if (idleBrowserTimer) {
+    clearTimeout(idleBrowserTimer);
+    idleBrowserTimer = null;
+  }
+  const toClose = sharedBrowser;
+  sharedBrowser = null;
+  if (toClose) {
+    await toClose.close().catch(() => undefined);
   }
 }
 
@@ -354,10 +413,12 @@ export async function auditPageInBrowser(
   const pageErrors: string[] = [];
   const failedLocalAssets: FailedAssetItem[] = [];
 
-  let browser: Browser | null = null;
+  let context: BrowserContext | null = null;
+  let acquired = false;
   try {
-    browser = await launchSandboxedBrowser();
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const browser = await acquireSharedBrowser();
+    acquired = true;
+    context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
 
     page.on("console", (msg) => {
@@ -433,8 +494,11 @@ export async function auditPageInBrowser(
       error: err instanceof Error ? err.message : "Lỗi khởi chạy trình duyệt kiểm thử",
     };
   } finally {
-    if (browser) {
-      await browser.close().catch(() => undefined);
+    if (context) {
+      await context.close().catch(() => undefined);
+    }
+    if (acquired) {
+      releaseSharedBrowser();
     }
   }
 }
@@ -451,10 +515,12 @@ export async function interactInBrowser(
   const failedLocalAssets: FailedAssetItem[] = [];
   const actionResults: BrowserInteractResult["actionResults"] = [];
 
-  let browser: Browser | null = null;
+  let context: BrowserContext | null = null;
+  let acquired = false;
   try {
-    browser = await launchSandboxedBrowser();
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const browser = await acquireSharedBrowser();
+    acquired = true;
+    context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
 
     page.on("console", (msg) => {
@@ -582,8 +648,11 @@ export async function interactInBrowser(
       error: err instanceof Error ? err.message : "Lỗi tương tác trình duyệt",
     };
   } finally {
-    if (browser) {
-      await browser.close().catch(() => undefined);
+    if (context) {
+      await context.close().catch(() => undefined);
+    }
+    if (acquired) {
+      releaseSharedBrowser();
     }
   }
 }

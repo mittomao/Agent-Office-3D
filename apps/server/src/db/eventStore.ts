@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gt, gte } from "drizzle-orm";
 import type { AppDatabase } from "./client.js";
 import { agentMetricsTable, eventsTable, tasksTable, workspaceFilesTable } from "./schema.js";
 
-export type EventPublisher = (envelope: EventEnvelope) => Promise<void> | void;
+export type EventPublisher = (envelope: EventEnvelope, ownerUserId?: string) => Promise<void> | void;
 
 export interface WorkspaceFileRecord {
   userId: string;
@@ -68,7 +68,7 @@ export interface CreateTaskInput {
 
 export interface OfficeStore {
   appendEvent: (taskId: string, event: OfficeEvent) => Promise<EventEnvelope>;
-  getEventsSince: (lastSeq: number, limit?: number) => Promise<EventEnvelope[]>;
+  getEventsSince: (lastSeq: number, limit?: number, userId?: string) => Promise<EventEnvelope[]>;
   getTaskEvents: (taskId: string) => Promise<EventEnvelope[]>;
   createTask: (input: CreateTaskInput) => Promise<TaskRecord>;
   listTasks: (userId?: string) => Promise<TaskRecord[]>;
@@ -107,14 +107,20 @@ export class InMemoryOfficeStore implements OfficeStore {
       event,
     });
     this.events.push({ taskId, envelope });
-    await this.onPublish?.(envelope);
+    const ownerUserId = this.tasks.get(taskId)?.userId;
+    await this.onPublish?.(envelope, ownerUserId);
     return envelope;
   }
 
-  getEventsSince(lastSeq: number, limit = 500): Promise<EventEnvelope[]> {
+  getEventsSince(lastSeq: number, limit = 500, userId?: string): Promise<EventEnvelope[]> {
     return Promise.resolve(
       this.events
-        .filter((item) => item.envelope.seq > lastSeq)
+        .filter((item) => {
+          if (item.envelope.seq <= lastSeq) return false;
+          if (!userId) return true;
+          const owner = this.tasks.get(item.taskId)?.userId;
+          return !owner || owner === userId;
+        })
         .slice(0, limit)
         .map((item) => item.envelope),
     );
@@ -278,11 +284,40 @@ export class PostgresOfficeStore implements OfficeStore {
       type: envelope.event.type,
       payload: envelope.event,
     });
-    await this.onPublish?.(envelope);
+    const ownerRow = await this.db
+      .select({ userId: tasksTable.userId })
+      .from(tasksTable)
+      .where(eq(tasksTable.id, taskId))
+      .limit(1);
+    await this.onPublish?.(envelope, ownerRow[0]?.userId);
     return envelope;
   }
 
-  async getEventsSince(lastSeq: number, limit = 500): Promise<EventEnvelope[]> {
+  async getEventsSince(lastSeq: number, limit = 500, userId?: string): Promise<EventEnvelope[]> {
+    if (userId) {
+      const rows = await this.db
+        .select({
+          id: eventsTable.id,
+          ts: eventsTable.ts,
+          seq: eventsTable.seq,
+          payload: eventsTable.payload,
+        })
+        .from(eventsTable)
+        .innerJoin(tasksTable, eq(eventsTable.taskId, tasksTable.id))
+        .where(and(gt(eventsTable.seq, lastSeq), eq(tasksTable.userId, userId)))
+        .orderBy(asc(eventsTable.seq))
+        .limit(limit);
+
+      return rows.map((row) =>
+        parseEventEnvelope({
+          id: row.id,
+          ts: row.ts,
+          seq: row.seq,
+          event: row.payload,
+        }),
+      );
+    }
+
     const rows = await this.db
       .select()
       .from(eventsTable)

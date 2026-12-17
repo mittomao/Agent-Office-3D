@@ -1,11 +1,9 @@
 import { Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { EventDebugList } from "./components/EventDebugList";
 import { AgentDetailPanel } from "./components/ui/AgentDetailPanel";
 import { ApprovalBanner } from "./components/ui/ApprovalBanner";
-import { CostDashboard } from "./components/ui/CostDashboard";
-import { MobileOfficeView } from "./components/ui/MobileOfficeView";
 import { NewTaskModal, type NewTaskDraft } from "./components/ui/NewTaskModal";
 import { OfficeCustomizer } from "./components/ui/OfficeCustomizer";
 import { OfficeMusicPlayer } from "./components/ui/OfficeMusicPlayer";
@@ -13,17 +11,41 @@ import { OfficeStatusBar } from "./components/ui/OfficeStatusBar";
 import { ReplayControls } from "./components/ui/ReplayControls";
 import { ShortcutsModal } from "./components/ui/ShortcutsModal";
 import { Sidebar, type ActiveTab } from "./components/ui/Sidebar";
-import { TaskBoard } from "./components/ui/TaskBoard";
 import { TaskDetailModal, type TaskDetailItem } from "./components/ui/TaskDetailModal";
 import { TaskToastContainer } from "./components/ui/TaskToastContainer";
 import { WelcomeOnboardingCard } from "./components/ui/WelcomeOnboardingCard";
-import { WorkspaceExplorer } from "./components/ui/WorkspaceExplorer";
 import { apiFetch } from "./lib/api";
 import { useEventSocket } from "./hooks/useEventSocket";
 import { AgentDevPanel } from "./scene/agents/AgentDevPanel";
-import { OfficeScene } from "./scene/OfficeScene";
 import { useAuthStore } from "./stores/authStore";
 import { useEventStore } from "./stores/eventStore";
+
+const OfficeScene = lazy(() =>
+  import("./scene/OfficeScene").then((m) => ({ default: m.OfficeScene })),
+);
+const TaskBoard = lazy(() =>
+  import("./components/ui/TaskBoard").then((m) => ({ default: m.TaskBoard })),
+);
+const WorkspaceExplorer = lazy(() =>
+  import("./components/ui/WorkspaceExplorer").then((m) => ({ default: m.WorkspaceExplorer })),
+);
+const CostDashboard = lazy(() =>
+  import("./components/ui/CostDashboard").then((m) => ({ default: m.CostDashboard })),
+);
+const MobileOfficeView = lazy(() =>
+  import("./components/ui/MobileOfficeView").then((m) => ({ default: m.MobileOfficeView })),
+);
+
+function ViewFallback({ label }: { label: string }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center bg-[#0F141B] text-xs text-slate-400">
+      <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#1A212C] px-4 py-2.5">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-[#4C8DF6]" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+    </div>
+  );
+}
 
 function useIsMobile(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -142,8 +164,30 @@ function AuthenticatedWorkspace() {
   const status = useEventStore((s) => s.status);
   const setServerMode = useEventStore((s) => s.setServerMode);
   const events = useEventStore((s) => s.events);
+  const liveTasks = useEventStore((s) => s.tasks);
+  const apiTasks = useEventStore((s) => s.apiTasks);
+  const pendingApprovals = useEventStore((s) => s.pendingApprovals);
   const invalidCount = useEventStore((s) => s.invalidCount);
   const clearEvents = useEventStore((s) => s.clearEvents);
+
+  useEffect(() => {
+    const pendingCount = pendingApprovals.length;
+    const mergedStatus = new Map<string, string>();
+    for (const t of apiTasks) mergedStatus.set(t.id, t.status);
+    for (const [id, t] of Object.entries(liveTasks)) mergedStatus.set(id, t.status);
+    const runningCount = Array.from(mergedStatus.values()).filter((s) => s === "running").length;
+
+    if (pendingCount > 0) {
+      document.title = `[Cần duyệt (${String(pendingCount)})] Agent Office 3D`;
+    } else if (runningCount > 0) {
+      document.title = `[Đang chạy ${String(runningCount)}] Agent Office 3D`;
+    } else {
+      document.title = "Agent Office 3D";
+    }
+    return () => {
+      document.title = "Agent Office 3D";
+    };
+  }, [pendingApprovals, apiTasks, liveTasks]);
 
   useEffect(() => {
     let active = true;
@@ -198,22 +242,24 @@ function AuthenticatedWorkspace() {
   return (
     <>
       {isMobile ? (
-        <MobileOfficeView
-          user={user}
-          status={status}
-          onSelectAgent={(id) => {
-            setSelectedAgentId(id);
-          }}
-          onOpenNewTask={() => {
-            setNewTaskDraft(null);
-            setNewTaskOpen(true);
-          }}
-          onDuplicateTask={handleDuplicateTask}
-          onInspectTask={(taskId) => {
-            void handleInspectToastTask(taskId);
-          }}
-          onLogout={logout}
-        />
+        <Suspense fallback={<ViewFallback label="Đang tải giao diện di động..." />}>
+          <MobileOfficeView
+            user={user}
+            status={status}
+            onSelectAgent={(id) => {
+              setSelectedAgentId(id);
+            }}
+            onOpenNewTask={() => {
+              setNewTaskDraft(null);
+              setNewTaskOpen(true);
+            }}
+            onDuplicateTask={handleDuplicateTask}
+            onInspectTask={(taskId) => {
+              void handleInspectToastTask(taskId);
+            }}
+            onLogout={logout}
+          />
+        </Suspense>
       ) : (
         <div className="flex h-screen w-screen overflow-hidden bg-[#0F141B] text-slate-100">
           <Sidebar
@@ -240,7 +286,9 @@ function AuthenticatedWorkspace() {
           <main className="relative flex-1 overflow-hidden">
             {activeTab === "office" && (
               <>
-                <OfficeScene />
+                <Suspense fallback={<ViewFallback label="Đang tải Văn phòng 3D..." />}>
+                  <OfficeScene />
+                </Suspense>
                 <AgentDevPanel />
                 <OfficeCustomizer />
                 <ReplayControls />
@@ -262,27 +310,35 @@ function AuthenticatedWorkspace() {
             )}
 
             {activeTab === "tasks" && (
-              <TaskBoard
-                connectionStatus={status}
-                onOpenNewTask={() => {
-                  setNewTaskDraft(null);
-                  setNewTaskOpen(true);
-                }}
-                onDuplicateTask={handleDuplicateTask}
-                onReplayStart={() => {
-                  setActiveTab("office");
-                }}
-              />
+              <Suspense fallback={<ViewFallback label="Đang tải Bảng công việc..." />}>
+                <TaskBoard
+                  connectionStatus={status}
+                  onOpenNewTask={() => {
+                    setNewTaskDraft(null);
+                    setNewTaskOpen(true);
+                  }}
+                  onDuplicateTask={handleDuplicateTask}
+                  onReplayStart={() => {
+                    setActiveTab("office");
+                  }}
+                />
+              </Suspense>
             )}
 
-            {activeTab === "files" && <WorkspaceExplorer />}
+            {activeTab === "files" && (
+              <Suspense fallback={<ViewFallback label="Đang tải Workspace..." />}>
+                <WorkspaceExplorer />
+              </Suspense>
+            )}
 
             {activeTab === "costs" && (
-              <CostDashboard
-                onInspectTask={(taskId) => {
-                  void handleInspectToastTask(taskId);
-                }}
-              />
+              <Suspense fallback={<ViewFallback label="Đang tải Bảng Chi phí & Hiệu năng..." />}>
+                <CostDashboard
+                  onInspectTask={(taskId) => {
+                    void handleInspectToastTask(taskId);
+                  }}
+                />
+              </Suspense>
             )}
 
             {activeTab === "logs" && (

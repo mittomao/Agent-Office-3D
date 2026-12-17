@@ -3,18 +3,21 @@ import { Redis } from "ioredis";
 
 const CHANNEL = "office:events";
 
+export type PubSubHandler = (envelope: EventEnvelope, ownerUserId?: string) => void;
+
 export interface EventPubSub {
-  publish: (envelope: EventEnvelope) => Promise<void>;
-  subscribe: (handler: (envelope: EventEnvelope) => void) => () => void;
+  publish: (envelope: EventEnvelope, ownerUserId?: string) => Promise<void>;
+  subscribe: (handler: PubSubHandler) => () => void;
+  ping: () => Promise<boolean>;
   close: () => Promise<void>;
 }
 
 export function createInMemoryPubSub(): EventPubSub {
-  const listeners = new Set<(envelope: EventEnvelope) => void>();
+  const listeners = new Set<PubSubHandler>();
   return {
-    publish: (envelope) => {
+    publish: (envelope, ownerUserId) => {
       for (const listener of listeners) {
-        listener(envelope);
+        listener(envelope, ownerUserId);
       }
       return Promise.resolve();
     },
@@ -24,6 +27,7 @@ export function createInMemoryPubSub(): EventPubSub {
         listeners.delete(handler);
       };
     },
+    ping: () => Promise.resolve(true),
     close: () => Promise.resolve(),
   };
 }
@@ -37,15 +41,20 @@ export function createRedisPubSub(redisUrl: string): EventPubSub {
   sub.on("error", (err: Error) => {
     console.error("[redis-sub] error:", err.message);
   });
-  const listeners = new Set<(envelope: EventEnvelope) => void>();
+  const listeners = new Set<PubSubHandler>();
 
   void sub.subscribe(CHANNEL);
   sub.on("message", (_channel, message) => {
     try {
-      const parsed = safeParseEventEnvelope(JSON.parse(message) as unknown);
+      const raw: unknown = JSON.parse(message);
+      const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+      const candidateEnvelope = record && "envelope" in record ? record.envelope : raw;
+      const ownerUserId =
+        record && typeof record.ownerUserId === "string" ? record.ownerUserId : undefined;
+      const parsed = safeParseEventEnvelope(candidateEnvelope);
       if (!parsed.success) return;
       for (const listener of listeners) {
-        listener(parsed.data);
+        listener(parsed.data, ownerUserId);
       }
     } catch {
       // Ignore malformed pubsub payload
@@ -53,14 +62,22 @@ export function createRedisPubSub(redisUrl: string): EventPubSub {
   });
 
   return {
-    publish: async (envelope) => {
-      await pub.publish(CHANNEL, JSON.stringify(envelope));
+    publish: async (envelope, ownerUserId) => {
+      await pub.publish(CHANNEL, JSON.stringify({ envelope, ownerUserId }));
     },
     subscribe: (handler) => {
       listeners.add(handler);
       return () => {
         listeners.delete(handler);
       };
+    },
+    ping: async () => {
+      try {
+        await pub.ping();
+        return true;
+      } catch {
+        return false;
+      }
     },
     close: async () => {
       await sub.quit();

@@ -10,6 +10,8 @@ import {
   useAgentUiStore,
 } from "./agentStore";
 
+const ALL_AGENT_RUNTIMES = Object.values(agentRuntimes);
+
 function RobotAgentInstance({ profile }: { profile: AgentProfile }) {
   const rootRef = useRef<THREE.Group | null>(null);
   const snapshot = useAgentUiStore((s) => s.snapshots[profile.id]);
@@ -20,7 +22,7 @@ function RobotAgentInstance({ profile }: { profile: AgentProfile }) {
     const group = rootRef.current;
     if (!rt || !group) return;
 
-    stepAgentRuntime(rt, Math.min(delta, 0.05), performance.now(), Object.values(agentRuntimes));
+    stepAgentRuntime(rt, Math.min(delta, 0.05), performance.now(), ALL_AGENT_RUNTIMES);
     group.position.set(rt.x, 0, rt.z);
     group.rotation.y = rt.rotationY;
   });

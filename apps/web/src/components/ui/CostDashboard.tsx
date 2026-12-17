@@ -3,6 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { AGENT_PROFILES } from "../../scene/agents/agentStore";
 import { useEventStore } from "../../stores/eventStore";
+import {
+  MetricBarChartRace,
+  type AgentTimelinePoint,
+  type TimelineGranularity,
+} from "./MetricBarChartRace";
 
 interface CostTaskItem {
   id: string;
@@ -46,6 +51,8 @@ interface AgentMetricsReport {
   totalOutputTokens: number;
   totalCostUsd: number;
   agents: AgentPerformanceSummary[];
+  timelineGranularity?: TimelineGranularity;
+  timeline?: AgentTimelinePoint[];
 }
 
 type TimeRange = "today" | "7d" | "all";
@@ -80,6 +87,7 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
   const [timeRange, setTimeRange] = useState<TimeRange>("all");
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [showAllTasks, setShowAllTasks] = useState(false);
   const liveTasks = useEventStore((s) => s.tasks);
 
   const loadData = useCallback(async (range: TimeRange) => {
@@ -144,6 +152,8 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
     return timeRange === "today" ? ts >= startOfToday : ts >= sevenDaysAgo;
   });
 
+  const sortedTasksByTokens = [...filteredTasks].sort((a, b) => b.tokensUsed - a.tokensUsed);
+  const visibleTasks = showAllTasks ? sortedTasksByTokens : sortedTasksByTokens.slice(0, 5);
   const cleanableCount = tasks.filter((t) => t.status === "done" || t.status === "failed").length;
   const totalTokens = filteredTasks.reduce((sum, t) => sum + t.tokensUsed, 0);
   const totalBudget = filteredTasks.reduce((sum, t) => sum + t.tokenBudget, 0);
@@ -280,6 +290,17 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
         </div>
       </div>
 
+      {/* Animated Bar Chart Race */}
+      {metricsReport?.timeline && metricsReport.timeline.length > 0 && (
+        <MetricBarChartRace
+          timeline={metricsReport.timeline}
+          granularity={metricsReport.timelineGranularity ?? "turn"}
+          rangeLabel={
+            TIME_RANGES.find((r) => r.value === timeRange)?.label ?? "Tất cả"
+          }
+        />
+      )}
+
       {/* Real Per-Agent Performance & Token Evaluation */}
       <div className="mb-6 rounded-2xl border border-slate-800 bg-[#1A212C] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -393,23 +414,42 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
         )}
       </div>
 
-      {/* Per-task breakdown */}
+      {/* Top 5 highest-token tasks */}
       <div className="rounded-2xl border border-slate-800 bg-[#1A212C] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-bold">Chi tiết theo tác vụ</h3>
-          {onInspectTask && filteredTasks.length > 0 && (
-            <span className="text-[11px] text-slate-400">Nhấn vào tác vụ để xem chi tiết</span>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold">
+              {showAllTasks
+                ? `Tất cả tác vụ theo lượng token (${String(sortedTasksByTokens.length)})`
+                : "Top 5 tác vụ tốn token nhất"}
+            </h3>
+            {onInspectTask && visibleTasks.length > 0 && (
+              <span className="text-[11px] text-slate-400">· Nhấn để xem chi tiết</span>
+            )}
+          </div>
+          {sortedTasksByTokens.length > 5 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllTasks((prev) => !prev);
+              }}
+              className="rounded-lg border border-slate-700 bg-[#0F141B] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-[#4C8DF6] hover:text-white"
+            >
+              {showAllTasks
+                ? "Thu gọn về Top 5"
+                : `Xem tất cả (${String(sortedTasksByTokens.length)})`}
+            </button>
           )}
         </div>
         {loading ? (
           <div className="py-8 text-center text-xs text-slate-400">Đang tải dữ liệu...</div>
-        ) : filteredTasks.length === 0 ? (
+        ) : visibleTasks.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-400">
             Chưa có tác vụ nào trong khoảng thời gian này.
           </div>
         ) : (
           <div className="space-y-2.5">
-            {filteredTasks.map((task) => {
+            {visibleTasks.map((task, idx) => {
               const pct = task.tokenBudget > 0 ? Math.min(100, (task.tokensUsed / task.tokenBudget) * 100) : 0;
               const agentProfile = AGENT_PROFILES.find((a) => a.id === task.assigneeId);
               const agentName = agentProfile?.name ?? task.assigneeId ?? "Chưa giao";
@@ -436,7 +476,12 @@ export function CostDashboard({ onInspectTask }: CostDashboardProps) {
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-100">{task.title}</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400">
+                        #{idx + 1}
+                      </span>
+                      <span className="truncate font-semibold text-slate-100">{task.title}</span>
+                    </div>
                     <div className="flex items-center gap-3 font-mono text-[11px]">
                       <span className="inline-flex items-center gap-1.5 text-slate-400">
                         {agentProfile && (

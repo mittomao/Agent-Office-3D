@@ -111,4 +111,66 @@ describe("per-agent performance & token metrics", () => {
     expect(director?.turns).toBe(0);
     expect(director?.rating).toBe("idle");
   });
+
+  it("builds cumulative timelines with adaptive granularity (turn vs day vs month)", () => {
+    const emptyReport = aggregateAgentMetrics([]);
+    expect(emptyReport.timeline).toEqual([]);
+
+    const dayMetrics = [
+      {
+        id: "m1",
+        taskId: "t1",
+        userId: "u1",
+        agentId: "planner",
+        model: "gemini-3.5-flash-lite",
+        inputTokens: 1000,
+        outputTokens: 500,
+        totalTokens: 1500,
+        costUsd: 0.001,
+        durationMs: 1000,
+        steps: 1,
+        toolCalls: 1,
+        status: "ok" as const,
+        createdAt: "2026-12-10T09:00:00.000Z",
+      },
+      {
+        id: "m2",
+        taskId: "t1",
+        userId: "u1",
+        agentId: "coder",
+        model: "gemini-3.5-flash-lite",
+        inputTokens: 2000,
+        outputTokens: 2000,
+        totalTokens: 4000,
+        costUsd: 0.003,
+        durationMs: 2500,
+        steps: 2,
+        toolCalls: 2,
+        status: "ok" as const,
+        createdAt: "2026-12-12T14:00:00.000Z",
+      },
+    ];
+    const dayReport = aggregateAgentMetrics(dayMetrics);
+    expect(dayReport.timelineGranularity).toBe("day");
+    expect(dayReport.timeline).toHaveLength(2);
+    expect(dayReport.timeline[0]?.totalTokens).toBe(1500);
+    expect(dayReport.timeline[0]?.byAgent.planner?.tokens).toBe(1500);
+    expect(dayReport.timeline[0]?.byAgent.coder?.tokens).toBe(0);
+    expect(dayReport.timeline[1]?.totalTokens).toBe(5500);
+    expect(dayReport.timeline[1]?.byAgent.planner?.tokens).toBe(1500);
+    expect(dayReport.timeline[1]?.byAgent.coder?.tokens).toBe(4000);
+
+    const [firstDay, secondDay] = dayMetrics;
+    expect(firstDay).toBeDefined();
+    expect(secondDay).toBeDefined();
+    if (!firstDay || !secondDay) return;
+
+    const monthMetrics = [
+      { ...firstDay, createdAt: "2026-09-01T09:00:00.000Z" },
+      { ...secondDay, createdAt: "2026-12-12T14:00:00.000Z" },
+    ];
+    const monthReport = aggregateAgentMetrics(monthMetrics);
+    expect(monthReport.timelineGranularity).toBe("month");
+    expect(monthReport.timeline).toHaveLength(2);
+  });
 });

@@ -44,6 +44,7 @@ export function BackWalls() {
   const marqueeTimerRef = useRef(0);
   const musicPhaseRef = useRef(0);
   const musicTimerRef = useRef(0);
+  const initialTasksSyncedRef = useRef(false);
 
   const isMusicPlaying = useMusicStore((s) => s.isPlaying);
   const musicScreenMode = useMusicStore((s) => s.screenMode);
@@ -76,6 +77,8 @@ export function BackWalls() {
   }, [centerScreen, companyMarquee, meetingScreen, telemetryScreen]);
 
   useFrame((_, delta) => {
+    if (typeof document !== "undefined" && document.hidden) return;
+
     marqueeScrollRef.current += delta * 110;
     marqueeTimerRef.current += delta;
     if (marqueeTimerRef.current >= 0.033) {
@@ -114,9 +117,20 @@ export function BackWalls() {
         // Ignore network errors during background sync
       }
     };
-    void syncTasks();
+    if (!initialTasksSyncedRef.current) {
+      initialTasksSyncedRef.current = true;
+      void syncTasks();
+      return () => {
+        active = false;
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      void syncTasks();
+    }, 500);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [liveTasks, setApiTasks]);
 

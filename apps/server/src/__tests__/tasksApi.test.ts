@@ -26,6 +26,9 @@ describe("tasks & agents REST API (mock mode)", () => {
     const agentsRes = await app.fastify.inject({ method: "GET", url: "/agents" });
     expect(agentsRes.statusCode).toBe(401);
 
+    const metricsRes = await app.fastify.inject({ method: "GET", url: "/metrics/agents" });
+    expect(metricsRes.statusCode).toBe(401);
+
     await app.closeAll();
   });
 
@@ -203,6 +206,29 @@ describe("tasks & agents REST API (mock mode)", () => {
       headers: userBHeaders,
     });
     expect(userBDelete.statusCode).toBe(404);
+
+    // Wait briefly for User A's mock task to record metrics, then verify User B sees 0 turns
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const userAMetrics = await app.fastify.inject({
+      method: "GET",
+      url: "/metrics/agents",
+      headers: userAHeaders,
+    });
+    expect(userAMetrics.statusCode).toBe(200);
+    expect(userAMetrics.json<{ totalTurns: number }>().totalTurns).toBeGreaterThan(0);
+
+    const userBMetrics = await app.fastify.inject({
+      method: "GET",
+      url: "/metrics/agents",
+      headers: userBHeaders,
+    });
+    expect(userBMetrics.statusCode).toBe(200);
+    expect(userBMetrics.json<{ totalTurns: number }>().totalTurns).toBe(0);
+
+    // Verify getEventsSince isolates WebSocket catch-up events by userId
+    const userBId = userBReg.json<{ user: { id: string } }>().user.id;
+    const userBEvents = await app.store.getEventsSince(0, 500, userBId);
+    expect(userBEvents).toHaveLength(0);
 
     await app.closeAll();
   });

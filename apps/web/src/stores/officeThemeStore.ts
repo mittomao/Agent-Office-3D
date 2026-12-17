@@ -10,6 +10,7 @@ interface PersistedPrefs {
   qualityPreset: QualityPreset;
   showNeonRugs: boolean;
   soundEnabled: boolean;
+  notificationsEnabled: boolean;
 }
 
 const STORAGE_KEY = "agent-office-prefs-v1";
@@ -20,6 +21,7 @@ const DEFAULT_PREFS: PersistedPrefs = {
   qualityPreset: "high",
   showNeonRugs: true,
   soundEnabled: false,
+  notificationsEnabled: false,
 };
 
 function loadPrefs(): PersistedPrefs {
@@ -55,6 +57,10 @@ function loadPrefs(): PersistedPrefs {
         typeof parsed.soundEnabled === "boolean"
           ? parsed.soundEnabled
           : DEFAULT_PREFS.soundEnabled,
+      notificationsEnabled:
+        typeof parsed.notificationsEnabled === "boolean"
+          ? parsed.notificationsEnabled
+          : DEFAULT_PREFS.notificationsEnabled,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -76,6 +82,7 @@ interface OfficeThemeState extends PersistedPrefs {
   setQualityPreset: (preset: QualityPreset) => void;
   toggleNeonRugs: () => void;
   toggleSound: () => void;
+  setNotificationsEnabled: (enabled: boolean) => void;
 }
 
 const initial = loadPrefs();
@@ -103,5 +110,9 @@ export const useOfficeThemeStore = create<OfficeThemeState>((set, get) => ({
     const soundEnabled = !get().soundEnabled;
     set({ soundEnabled });
     savePrefs({ ...get(), soundEnabled });
+  },
+  setNotificationsEnabled: (notificationsEnabled) => {
+    set({ notificationsEnabled });
+    savePrefs({ ...get(), notificationsEnabled });
   },
 }));

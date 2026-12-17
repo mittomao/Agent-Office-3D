@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { auditPageInBrowser, interactInBrowser } from "../tools/browserTester.js";
+import { afterAll, describe, expect, it } from "vitest";
+import { auditPageInBrowser, closeSharedBrowser, interactInBrowser } from "../tools/browserTester.js";
 import { SandboxViolationError } from "../tools/workspaceSandbox.js";
 
 describe("browserTester E2E sandbox", () => {
+  afterAll(async () => {
+    await closeSharedBrowser();
+  });
+
   it("blocks path traversal outside workspaceRoot", async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agent-office-browser-sec-"));
     try {
