@@ -327,4 +327,50 @@ describe("tasks & agents REST API (mock mode)", () => {
 
     await app.closeAll();
   });
+
+  it("supports direct single-agent task assignment via targetAgent and rejects invalid roles", async () => {
+    const config = loadConfig({ MOCK: "1" });
+    const app = await buildServer(config);
+    const headers = await getAuthHeaders(app);
+
+    const invalidRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks",
+      headers,
+      payload: { title: "Giao sai vai trò", targetAgent: "unknown-role" },
+    });
+    expect(invalidRes.statusCode).toBe(400);
+
+    const directRes = await app.fastify.inject({
+      method: "POST",
+      url: "/tasks",
+      headers,
+      payload: {
+        title: "Tra cứu xu hướng riêng cho Research",
+        description: "Chỉ cần Research tra cứu",
+        targetAgent: "research",
+      },
+    });
+    expect(directRes.statusCode).toBe(201);
+    const directBody = directRes.json<{ task: { id: string; assigneeId: string | null } }>();
+    expect(directBody.task.assigneeId).toBe("research");
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const metricsRes = await app.fastify.inject({
+      method: "GET",
+      url: "/metrics/agents",
+      headers,
+    });
+    expect(metricsRes.statusCode).toBe(200);
+    const metricsBody = metricsRes.json<{
+      totalTurns: number;
+      agents: { agentId: string; turns: number }[];
+    }>();
+    expect(metricsBody.totalTurns).toBe(1);
+    expect(metricsBody.agents.find((a) => a.agentId === "research")?.turns).toBe(1);
+    expect(metricsBody.agents.find((a) => a.agentId === "coder")?.turns).toBe(0);
+
+    await app.closeAll();
+  });
 });

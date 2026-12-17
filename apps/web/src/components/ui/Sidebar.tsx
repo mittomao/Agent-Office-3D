@@ -6,8 +6,11 @@ import {
   Kanban,
   Keyboard,
   LogOut,
+  Music,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
+  Play,
   Plus,
   ScrollText,
   Sparkles,
@@ -15,7 +18,7 @@ import {
 import { AGENT_PROFILES, useAgentUiStore, type RobotFsmState } from "../../scene/agents/agentStore";
 import type { AuthUser } from "../../stores/authStore";
 import { useEventStore, type ConnectionStatus } from "../../stores/eventStore";
-import { useMusicStore } from "../../stores/musicStore";
+import { PRESET_MUSIC_TRACKS, useMusicStore } from "../../stores/musicStore";
 
 export type ActiveTab = "office" | "tasks" | "files" | "costs" | "logs";
 
@@ -76,6 +79,14 @@ export function Sidebar({
 }: SidebarProps) {
   const snapshots = useAgentUiStore((s) => s.snapshots);
   const isMusicPlaying = useMusicStore((s) => s.isPlaying);
+  const isMusicOpen = useMusicStore((s) => s.isOpen);
+  const toggleMusicOpen = useMusicStore((s) => s.toggleOpen);
+  const setMusicPlaying = useMusicStore((s) => s.setPlaying);
+  const currentTrackId = useMusicStore((s) => s.currentTrackId);
+  const customTracks = useMusicStore((s) => s.customTracks);
+  const currentTrack =
+    [...customTracks, ...PRESET_MUSIC_TRACKS].find((t) => t.id === currentTrackId) ??
+    PRESET_MUSIC_TRACKS[0];
   const serverMode = useEventStore((s) => s.serverMode);
   const liveTasks = useEventStore((s) => s.tasks);
   const apiTasks = useEventStore((s) => s.apiTasks);
@@ -326,6 +337,65 @@ export function Sidebar({
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* Music toggle bar — neatly docked in Sidebar so it never overlaps panels */}
+      <div className={`border-t border-slate-800 ${collapsed ? "p-2" : "px-3 py-2"}`}>
+        <div className={`flex items-center gap-1.5 ${collapsed ? "justify-center" : ""}`}>
+          <button
+            type="button"
+            onClick={toggleMusicOpen}
+            title={
+              isMusicOpen
+                ? "Đóng trình phát nhạc YouTube"
+                : isMusicPlaying && currentTrack
+                  ? `Đang phát: ${currentTrack.title} (Nhấn để mở)`
+                  : "Mở nhạc nền YouTube"
+            }
+            aria-expanded={isMusicOpen}
+            aria-label={isMusicOpen ? "Đóng trình phát nhạc YouTube" : "Mở trình phát nhạc YouTube"}
+            className={`flex min-w-0 flex-1 items-center rounded-lg border text-[11px] font-medium transition focus:outline-none focus:ring-2 focus:ring-rose-500 ${
+              collapsed ? "justify-center p-2" : "gap-2 px-2.5 py-1.5"
+            } ${
+              isMusicOpen || isMusicPlaying
+                ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                : "border-slate-700/80 bg-[#0F141B] text-slate-300 hover:border-slate-500 hover:text-white"
+            }`}
+          >
+            <Music
+              className={`h-3.5 w-3.5 shrink-0 ${
+                isMusicPlaying ? "animate-pulse text-rose-400" : "text-slate-400"
+              }`}
+              aria-hidden="true"
+            />
+            {!collapsed && (
+              <span className="truncate">
+                {isMusicPlaying && currentTrack ? currentTrack.title : "Nhạc YouTube"}
+              </span>
+            )}
+          </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => {
+                setMusicPlaying(!isMusicPlaying);
+              }}
+              title={isMusicPlaying ? "Tạm dừng nhạc" : "Phát nhạc ngay"}
+              aria-label={isMusicPlaying ? "Tạm dừng nhạc nền" : "Phát nhạc nền"}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
+                isMusicPlaying
+                  ? "border-rose-500 bg-rose-500 text-white hover:bg-rose-400"
+                  : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-rose-500 hover:text-rose-300"
+              }`}
+            >
+              {isMusicPlaying ? (
+                <Pause className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Play className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 

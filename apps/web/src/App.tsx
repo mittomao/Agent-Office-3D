@@ -376,6 +376,11 @@ function AuthenticatedWorkspace() {
           onClose={() => {
             setSelectedAgentId(null);
           }}
+          onAssignDirectTask={(draft) => {
+            setSelectedAgentId(null);
+            setNewTaskDraft(draft);
+            setNewTaskOpen(true);
+          }}
         />
       )}
 

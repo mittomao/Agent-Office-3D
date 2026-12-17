@@ -1,6 +1,4 @@
 import {
-  ChevronDown,
-  ChevronUp,
   Monitor,
   Music,
   Pause,
@@ -34,7 +32,6 @@ export function OfficeMusicPlayer() {
   const screenMode = useMusicStore((s) => s.screenMode);
   const currentTrackId = useMusicStore((s) => s.currentTrackId);
   const customTracks = useMusicStore((s) => s.customTracks);
-  const toggleOpen = useMusicStore((s) => s.toggleOpen);
   const setOpen = useMusicStore((s) => s.setOpen);
   const setPlaying = useMusicStore((s) => s.setPlaying);
   const toggleExpandedVideo = useMusicStore((s) => s.toggleExpandedVideo);
@@ -127,14 +124,15 @@ export function OfficeMusicPlayer() {
   };
 
   return (
-    <div className="fixed bottom-16 right-4 z-30 flex flex-col items-end gap-2">
-      {/* Expanded Music Drawer */}
+    <>
+      {/* Expanded Music Drawer — docked cleanly beside Sidebar, only rendered when opened */}
       {isOpen && (
-        <div
-          role="dialog"
-          aria-label="Trình phát nhạc YouTube văn phòng"
-          className="animate-scale-in w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-700/90 bg-[#1A212C]/95 p-3.5 text-xs text-slate-100 shadow-2xl backdrop-blur"
-        >
+        <div className="fixed bottom-16 left-4 z-40 flex flex-col items-start gap-2 md:left-[268px]">
+          <div
+            role="dialog"
+            aria-label="Trình phát nhạc YouTube văn phòng"
+            className="animate-scale-in w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-700/90 bg-[#1A212C]/95 p-3.5 text-xs text-slate-100 shadow-2xl backdrop-blur"
+          >
           <div className="mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
             <div className="flex items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-rose-500/20 text-rose-400">
@@ -323,15 +321,16 @@ export function OfficeMusicPlayer() {
               );
             })}
           </div>
+          </div>
         </div>
       )}
 
-      {/* Persistent YouTube Embed Frame (visible when expanded, 1x1 offscreen when minimized so audio continues across tabs) */}
+      {/* Persistent YouTube Embed Frame (visible when expanded & open, 1x1 offscreen when closed so audio continues across tabs) */}
       {embedUrl && (
         <div
           className={
             isExpandedVideo && isOpen
-              ? "w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl"
+              ? "fixed bottom-16 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl md:left-[600px]"
               : "pointer-events-none fixed -left-[9999px] -top-[9999px] h-px w-px opacity-0"
           }
         >
@@ -351,45 +350,6 @@ export function OfficeMusicPlayer() {
           />
         </div>
       )}
-
-      {/* Compact Floating Pill */}
-      <div className="flex items-center gap-1 rounded-2xl border border-slate-700/90 bg-[#1A212C]/95 p-1 shadow-xl backdrop-blur">
-        <button
-          type="button"
-          onClick={handleTogglePlay}
-          aria-label={isPlaying ? "Tạm dừng nhạc nền" : "Phát nhạc nền"}
-          className={`flex h-7 w-7 items-center justify-center rounded-xl transition ${
-            isPlaying
-              ? "bg-rose-500 text-white hover:bg-rose-400"
-              : "bg-[#0F141B] text-slate-300 hover:text-white"
-          }`}
-        >
-          {isPlaying ? (
-            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleOpen}
-          className="flex items-center gap-2 rounded-xl px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#0F141B]"
-        >
-          <Music
-            className={`h-3.5 w-3.5 ${isPlaying ? "animate-pulse text-rose-400" : "text-slate-400"}`}
-            aria-hidden="true"
-          />
-          <span className="max-w-[140px] truncate">
-            {isPlaying && currentTrack ? currentTrack.title : "Nhạc YouTube"}
-          </span>
-          {isOpen ? (
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-          ) : (
-            <ChevronUp className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-          )}
-        </button>
-      </div>
-    </div>
+    </>
   );
 }

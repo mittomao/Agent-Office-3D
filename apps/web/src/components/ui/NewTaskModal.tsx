@@ -1,3 +1,4 @@
+import type { AgentRole } from "@agent-office/protocol";
 import { ArrowRight, Folder, Paperclip, Send, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
@@ -216,6 +217,7 @@ export interface NewTaskDraft {
   description: string;
   priority: "normal" | "important";
   tokenBudget: number;
+  targetAgent?: AgentRole | "auto";
 }
 
 export interface NewTaskCreatedOptions {
@@ -235,6 +237,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
+  const [targetAgent, setTargetAgent] = useState<AgentRole | "auto">("auto");
   const [tokenBudget, setTokenBudget] = useState(80_000);
   const [showAdvancedBudget, setShowAdvancedBudget] = useState(false);
   const [watchInOffice, setWatchInOffice] = useState<boolean>(() => {
@@ -251,11 +254,16 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!open || !initialDraft) return;
+    if (!open) return;
+    if (!initialDraft) {
+      setTargetAgent("auto");
+      return;
+    }
     setSelectedTemplate(null);
     setTitle(initialDraft.title);
     setDescription(initialDraft.description);
     setPriority(initialDraft.priority);
+    setTargetAgent(initialDraft.targetAgent ?? "auto");
     setTokenBudget(initialDraft.tokenBudget);
     setAttachments([]);
     setError(null);
@@ -332,6 +340,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
           description: finalDescription,
           priority,
           tokenBudget,
+          ...(targetAgent !== "auto" ? { targetAgent } : {}),
         }),
       });
       if (!response.ok) {
@@ -340,6 +349,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
       }
       setTitle("");
       setDescription("");
+      setTargetAgent("auto");
       setAttachments([]);
       setSelectedTemplate(null);
       onCreated?.({ watchInOffice });
@@ -354,6 +364,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
     description,
     attachments,
     priority,
+    targetAgent,
     tokenBudget,
     submitting,
     watchInOffice,
@@ -383,6 +394,10 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
   const hasCustomPath = useMemo(() => EXPLICIT_PATH_OVERRIDE_RE.test(description), [description]);
 
   const expectedPipeline = useMemo(() => {
+    if (targetAgent !== "auto") {
+      const direct = AGENT_PROFILES.find((a) => a.role === targetAgent);
+      return direct ? [direct] : [];
+    }
     const needResearch = SEARCH_KEYWORDS_RE.test(`${title} ${description}`);
     const needTester = WEB_UI_KEYWORDS_RE.test(`${title} ${description}`);
     const ids: string[] = [];
@@ -394,7 +409,7 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
     return ids
       .map((id) => AGENT_PROFILES.find((a) => a.id === id))
       .filter((a): a is NonNullable<typeof a> => Boolean(a));
-  }, [title, description, priority]);
+  }, [title, description, priority, targetAgent]);
 
   // Blended estimate (~$0.30 / 1M tokens for Gemini Flash tier)
   const estimatedMaxUsd = (tokenBudget / 1_000_000) * 0.3;
@@ -626,10 +641,70 @@ export function NewTaskModal({ open, initialDraft, onClose, onCreated }: NewTask
             </div>
           </div>
 
+          {/* Direct Agent / Auto Team selector */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Người thực hiện</span>
+              <span className="text-[11px] text-slate-500">
+                {targetAgent === "auto"
+                  ? "Cả đội tự phối hợp"
+                  : "Giao riêng 1 người · Tiết kiệm token"}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetAgent("auto");
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                  targetAgent === "auto"
+                    ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-[#4C8DF6]"
+                    : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-500"
+                }`}
+              >
+                Cả đội tự phối hợp
+              </button>
+              {AGENT_PROFILES.map((agent) => {
+                const selected = targetAgent === agent.role;
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    onClick={() => {
+                      setTargetAgent(agent.role);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      selected
+                        ? "border-[#4C8DF6] bg-[#4C8DF6]/15 text-white"
+                        : "border-slate-700 bg-[#0F141B] text-slate-300 hover:border-slate-500"
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: agent.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{agent.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Expected agent pipeline preview */}
           <div className="rounded-xl border border-slate-800 bg-[#0F141B]/70 px-3 py-2">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Đội ngũ dự kiến tham gia
+            <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <span>
+                {targetAgent === "auto"
+                  ? "Đội ngũ dự kiến tham gia"
+                  : "Nhân sự xử lý trực tiếp"}
+              </span>
+              {targetAgent !== "auto" && (
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[10px] font-medium normal-case text-emerald-300">
+                  Chạy 1 lượt · Tiết kiệm token
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {expectedPipeline.map((agent, idx) => (

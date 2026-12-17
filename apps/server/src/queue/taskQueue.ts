@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { AgentRole } from "@agent-office/protocol";
 import { Queue, Worker, type ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
 import { TaskBudgetTracker } from "../agents/budget.js";
@@ -20,6 +21,7 @@ export interface TaskOrchestrator {
   enqueueTask: (taskId: string) => Promise<void>;
   cancelTask: (taskId: string) => Promise<boolean>;
   setFollowUp: (taskId: string, instruction: string) => void;
+  setDirectAgent: (taskId: string, role: AgentRole) => void;
   clearTaskCheckpoint: (taskId: string) => void;
   close: () => Promise<void>;
 }
@@ -32,6 +34,7 @@ export interface TaskRoute {
 }
 
 interface PipelineCheckpoint {
+  directAgent?: AgentRole;
   executiveBrief?: string;
   plan?: string;
   route?: TaskRoute;
@@ -136,6 +139,7 @@ export function createTaskOrchestrator(
   const activeBudgets = new Map<string, TaskBudgetTracker>();
   const taskCheckpoints = new Map<string, PipelineCheckpoint>();
   const pendingFollowUps = new Map<string, string>();
+  const pendingDirectAgents = new Map<string, AgentRole>();
   const memory = memoryStore ?? new MemoryStore(null, config.mockMode ? "" : config.geminiApiKey);
 
   const runPipeline = async (taskId: string): Promise<void> => {
@@ -153,7 +157,13 @@ export function createTaskOrchestrator(
       (task.tokensUsed > 0 || followUpInstruction
         ? await reconstructCheckpointFromEvents(store, taskId, task.priority)
         : {});
+    const directAgent = pendingDirectAgents.get(taskId) ?? checkpoint.directAgent;
+    if (directAgent) {
+      checkpoint.directAgent = directAgent;
+    }
     if (followUpInstruction) {
+      delete checkpoint.directAgent;
+      pendingDirectAgents.delete(taskId);
       delete checkpoint.codeResult;
       delete checkpoint.reviewResult;
       delete checkpoint.testResult;
@@ -179,7 +189,9 @@ export function createTaskOrchestrator(
 
       const leadAgent = followUpInstruction
         ? "coder"
-        : checkpoint.testResult !== undefined
+        : directAgent
+          ? directAgent
+          : checkpoint.testResult !== undefined
           ? task.priority === "important"
             ? "director"
             : "tester"
@@ -243,9 +255,11 @@ export function createTaskOrchestrator(
             });
           }
         }
-        const mockTokens = Math.min(task.tokenBudget, 1850);
+        const mockTokens = Math.min(task.tokenBudget, directAgent ? 620 : 1850);
         const mockAgents: readonly { id: string; inTok: number; outTok: number; ms: number; steps: number; tools: number }[] =
-          task.priority === "important"
+          directAgent
+            ? [{ id: directAgent, inTok: 360, outTok: 260, ms: 950, steps: 1, tools: 1 }]
+            : task.priority === "important"
             ? [
                 { id: "director", inTok: 180, outTok: 120, ms: 900, steps: 1, tools: 0 },
                 { id: "planner", inTok: 260, outTok: 190, ms: 1100, steps: 1, tools: 1 },
@@ -315,6 +329,99 @@ export function createTaskOrchestrator(
       }
       const getModel = (role: "director" | "planner" | "research" | "coder" | "reviewer" | "tester") =>
         modelResolver?.getActiveModelForRole(role) ?? config.geminiModel;
+
+      // Direct single-agent execution mode (saves tokens & runs only the chosen specialist)
+      if (directAgent && !followUpInstruction) {
+        currentAgent = directAgent;
+        await store.updateTask(taskId, { assigneeId: directAgent });
+
+        let directPrompt = `Direct task assigned specifically to you (${directAgent}):\nTitle: ${task.title}\nDetails: ${task.description || "None"}`;
+        if (directAgent === "research") {
+          const now = new Date();
+          const solarDate = new Intl.DateTimeFormat("vi-VN", {
+            dateStyle: "full",
+            timeZone: "Asia/Ho_Chi_Minh",
+          }).format(now);
+          const lunarDate = new Intl.DateTimeFormat("vi-VN-u-ca-chinese", {
+            dateStyle: "full",
+            timeZone: "Asia/Ho_Chi_Minh",
+          }).format(now);
+          directPrompt = `Current date (Asia/Ho_Chi_Minh): ${solarDate} (Âm lịch: ${lunarDate})\nTask: ${task.title}\nDetails: ${task.description || "None"}\nGather verified facts using web_search or workspace search tools and report structured findings with sources in Vietnamese.`;
+        } else if (directAgent === "coder") {
+          directPrompt = `Direct implementation task "${task.title}":\n${task.description || task.title}\n\n${outputFolderRule}\nProduce the complete, polished deliverable directly inside the workspace.`;
+        } else if (directAgent === "tester") {
+          let htmlEntries: string[] = [];
+          try {
+            const allEntries = await listSafeFileEntriesRecursive(taskWorkspaceRoot);
+            htmlEntries = allEntries
+              .map((e) => e.path)
+              .filter((p) => {
+                const lower = p.toLowerCase();
+                return lower.endsWith(".html") || lower.endsWith(".htm");
+              });
+          } catch {
+            htmlEntries = [];
+          }
+          const combinedText = `${task.title} ${task.description}`;
+          const mentionedHtml = htmlEntries.find((p) => combinedText.includes(p));
+          const primaryEntry =
+            mentionedHtml ??
+            htmlEntries.find((p) => p.toLowerCase().endsWith("index.html")) ??
+            htmlEntries[0] ??
+            "";
+          directPrompt = `Direct browser QA task "${task.title}".\nDetails: ${task.description || "None"}\nPrimary HTML entry path: ${primaryEntry || "(No HTML file found in workspace)"}\nAvailable HTML pages: ${htmlEntries.join(", ") || "None"}\n\nUse browser_audit and browser_interact on the target HTML page and report clear [TEST: PASS] or [TEST: FAIL] results in Vietnamese.`;
+        }
+
+        const directResult = await runAgentTurn({
+          taskId,
+          userId: task.userId,
+          role: directAgent,
+          prompt: directPrompt,
+          apiKey: config.geminiApiKey,
+          model: getModel(directAgent),
+          modelResolver,
+          workspaceRoot: taskWorkspaceRoot,
+          store,
+          budget,
+          ...(directAgent === "coder"
+            ? { defaultOutputFolder, enforceDefaultFolder: !allowCustomPath }
+            : {}),
+        });
+
+        if (
+          directResult.startsWith('{"error":') ||
+          directResult.startsWith("Lỗi thực thi:") ||
+          directResult.startsWith("Token budget exceeded:") ||
+          directResult.startsWith("Đã vượt hạn mức token")
+        ) {
+          throw new Error(directResult);
+        }
+
+        taskCheckpoints.delete(taskId);
+        pendingDirectAgents.delete(taskId);
+        const doneSnapshot = budget.getSnapshot();
+        await store.updateTask(taskId, {
+          status: "done",
+          tokensUsed: doneSnapshot.tokensUsed,
+          costUsd: doneSnapshot.costUsd,
+        });
+        await memory.saveMemory(
+          taskId,
+          directAgent,
+          `${task.title}: ${directResult.slice(0, 400)}`,
+        );
+        await store.appendEvent(taskId, {
+          type: "task.update",
+          taskId,
+          title: task.title,
+          status: "done",
+          priority: task.priority,
+          assigneeId: directAgent,
+          tokensUsed: doneSnapshot.tokensUsed,
+          tokenBudget: task.tokenBudget,
+        });
+        return;
+      }
 
       let executiveBrief = checkpoint.executiveBrief ?? "";
       if (task.priority === "important" && checkpoint.executiveBrief === undefined) {
@@ -661,9 +768,13 @@ export function createTaskOrchestrator(
       setFollowUp: (taskId, instruction) => {
         pendingFollowUps.set(taskId, instruction);
       },
+      setDirectAgent: (taskId, role) => {
+        pendingDirectAgents.set(taskId, role);
+      },
       clearTaskCheckpoint: (taskId) => {
         taskCheckpoints.delete(taskId);
         pendingFollowUps.delete(taskId);
+        pendingDirectAgents.delete(taskId);
       },
       close: () => Promise.resolve(),
     };
@@ -707,9 +818,13 @@ export function createTaskOrchestrator(
     setFollowUp: (taskId, instruction) => {
       pendingFollowUps.set(taskId, instruction);
     },
+    setDirectAgent: (taskId, role) => {
+      pendingDirectAgents.set(taskId, role);
+    },
     clearTaskCheckpoint: (taskId) => {
       taskCheckpoints.delete(taskId);
       pendingFollowUps.delete(taskId);
+      pendingDirectAgents.delete(taskId);
     },
     close: async () => {
       await worker.close();

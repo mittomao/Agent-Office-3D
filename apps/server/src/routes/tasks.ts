@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentRole } from "@agent-office/protocol";
+import { AgentRoleSchema, type AgentRole } from "@agent-office/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ModelResolver } from "../agents/modelResolver.js";
@@ -23,6 +23,7 @@ const CreateTaskBodySchema = z.object({
   description: z.string().trim().max(2000).optional().default(""),
   priority: z.enum(["normal", "important"]).optional().default("normal"),
   tokenBudget: z.number().int().min(1000).max(2_000_000).optional(),
+  targetAgent: AgentRoleSchema.optional(),
 });
 
 const TaskParamsSchema = z.object({
@@ -124,6 +125,7 @@ export function registerTaskRoutes(
     }
 
     const taskId = `task-${randomUUID().slice(0, 8)}`;
+    const directAgent = parsed.data.targetAgent;
     const task = await store.createTask({
       id: taskId,
       userId: request.authUser?.id ?? "user-demo",
@@ -131,6 +133,7 @@ export function registerTaskRoutes(
       description: parsed.data.description,
       priority: parsed.data.priority,
       tokenBudget: parsed.data.tokenBudget ?? config.maxTokensPerTask,
+      ...(directAgent ? { assigneeId: directAgent } : {}),
     });
 
     await store.appendEvent(taskId, {
@@ -139,7 +142,12 @@ export function registerTaskRoutes(
       title: task.title,
       status: "todo",
       priority: task.priority,
+      ...(directAgent ? { assigneeId: directAgent } : {}),
     });
+
+    if (directAgent) {
+      orchestrator.setDirectAgent(taskId, directAgent);
+    }
 
     await orchestrator.enqueueTask(taskId);
     return reply.code(201).send({ task });

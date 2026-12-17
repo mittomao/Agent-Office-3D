@@ -1,4 +1,4 @@
-import { BarChart3, Box, FolderOpen, Kanban, LogOut, Plus } from "lucide-react";
+import { BarChart3, Box, FolderOpen, Kanban, LogOut, Music, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   AGENT_PROFILES,
@@ -48,6 +48,8 @@ export function MobileOfficeView({
   const [tab, setTab] = useState<MobileTab>("office");
   const snapshots = useAgentUiStore((s) => s.snapshots);
   const isMusicPlaying = useMusicStore((s) => s.isPlaying);
+  const isMusicOpen = useMusicStore((s) => s.isOpen);
+  const toggleMusicOpen = useMusicStore((s) => s.toggleOpen);
   const [coords, setCoords] = useState<Record<string, { x: number; z: number }>>({});
 
   useEffect(() => {
@@ -78,6 +80,18 @@ export function MobileOfficeView({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleMusicOpen}
+            aria-label={isMusicOpen ? "Đóng nhạc YouTube" : "Mở nhạc YouTube"}
+            className={`rounded-lg border p-2 transition ${
+              isMusicOpen || isMusicPlaying
+                ? "border-rose-500/60 bg-rose-500/20 text-rose-300"
+                : "border-slate-700 bg-[#0F141B] text-slate-300"
+            }`}
+          >
+            <Music className={`h-4 w-4 ${isMusicPlaying ? "animate-pulse" : ""}`} aria-hidden="true" />
+          </button>
           <button
             type="button"
             onClick={onOpenNewTask}
